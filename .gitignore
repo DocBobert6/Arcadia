@@ -1,0 +1,10 @@
+*.iml
+.gradle/
+local.properties
+build/
+app/build/
+app/src/main/jniLibs/
+captures/
+.externalNativeBuild/
+*.hprof
+.DS_Store

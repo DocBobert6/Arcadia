@@ -1,0 +1,316 @@
+name: Android CI
+
+# Arcadia Phase 0 + 1: Genesis Plus GX (pinned prebuilt .so, vendored
+# under core/) + a fresh JNI bridge + library/saves. A push to main
+# builds and verifies a debug APK. A push of a v* tag additionally
+# verifies that APK and a second job (release, needs: build) creates
+# the GitHub release for the tag and attaches the APK to it, using the
+# workflow's own GITHUB_TOKEN — the release asset upload MUST happen
+# here, inside Actions: uploading from outside returns 401 on
+# uploads.github.com. The release job only runs after the build job
+# has verified the APK, so the release is never created from an
+# unverified build.
+#
+# Order matters: licence checks -> core verify -> bridge -> stage
+# native libs -> unit tests (incl. Robolectric startup gate) -> APK
+# -> dex guard -> manifest verification. A red build stops the line:
+# fix it and verify green before pushing anything new.
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ 'v*' ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Verify in-app licences match NOTICE
+        run: |
+          set -euo pipefail
+          # The Licences screen reads res/raw/notice.txt, which is a
+          # verbatim copy of the repo-root THIRD_PARTY_NOTICES.md.
+          diff THIRD_PARTY_NOTICES.md app/src/main/res/raw/notice.txt || {
+            echo "THIRD_PARTY_NOTICES.md and app/src/main/res/raw/notice.txt differ — update the raw copy when the notices change."
+            exit 1
+          }
+          grep -q "GNU GENERAL PUBLIC LICENSE" LICENSE || {
+            echo "LICENSE is not GPL-3.0"
+            exit 1
+          }
+          grep -q "Version 3, 29 June 2007" LICENSE || {
+            echo "LICENSE is not GPL version 3"
+            exit 1
+          }
+          test -f core/LICENSE-genesis-plus-gx.txt || {
+            echo "Genesis Plus GX licence text missing from core/"
+            exit 1
+          }
+          grep -q "genesis_plus_gx_libretro_android.so" THIRD_PARTY_NOTICES.md || {
+            echo "bundled core has no matching notice"
+            exit 1
+          }
+          echo "licence checks OK"
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+
+      - name: Install NDK 27.2.12479018
+        run: sdkmanager "ndk;27.2.12479018"
+
+      - name: Verify pinned core
+        run: |
+          set -euo pipefail
+          SO="core/genesis_plus_gx_libretro_android.so"
+          test -f "$SO" || { echo "pinned core missing: $SO"; exit 1; }
+          file "$SO"
+          file "$SO" | grep -q "ELF 64-bit.*ARM aarch64" || {
+            echo "not an ARM64 ELF: $(file "$SO")"
+            exit 1
+          }
+          SIZE=$(stat -c%s "$SO")
+          echo "size: $SIZE bytes"
+          if [ "$SIZE" -le 102400 ]; then
+            echo "core implausibly small: $SIZE bytes"
+            exit 1
+          fi
+          # The pin lives in core/CORE-PIN.md and in CoreOptions.kt;
+          # all three must agree, so a core swap cannot slip past.
+          PIN_SHA=$(grep -oP 'SHA-256: \K[0-9a-f]{64}' core/CORE-PIN.md | head -1)
+          # CORE-PIN.md records the zip SHA first, then the .so SHA.
+          SO_SHA=$(grep -oP 'SHA-256: \K[0-9a-f]{64}' core/CORE-PIN.md | sed -n '2p')
+          KT_SHA=$(grep -oP 'CORE_SO_SHA256 = "\K[0-9a-f]{64}' app/src/main/java/app/arcadia/CoreOptions.kt)
+          ACTUAL=$(sha256sum "$SO" | cut -d' ' -f1)
+          echo "pinned .so SHA: $SO_SHA"
+          echo "actual .so SHA: $ACTUAL"
+          [ "$ACTUAL" = "$SO_SHA" ] || { echo "core SHA mismatch — the vendored core changed without a pin update"; exit 1; }
+          [ "$ACTUAL" = "$KT_SHA" ] || { echo "CoreOptions.kt SHA does not match core/CORE-PIN.md"; exit 1; }
+          NM="$ANDROID_HOME/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm"
+          "$NM" -D "$SO" > "$RUNNER_TEMP/core-exports.txt"
+          for sym in retro_api_version retro_get_system_info retro_get_system_av_info retro_set_environment retro_set_video_refresh retro_set_audio_sample retro_set_audio_sample_batch retro_set_input_poll retro_set_input_state retro_init retro_deinit retro_load_game retro_unload_game retro_run retro_reset retro_serialize_size retro_serialize retro_unserialize retro_get_memory_data retro_get_memory_size; do
+            grep -q " $sym$" "$RUNNER_TEMP/core-exports.txt" || {
+              echo "missing export: $sym"
+              cat "$RUNNER_TEMP/core-exports.txt"
+              exit 1
+            }
+          done
+          echo "core=genesis_plus_gx v1.7.4 size=$SIZE sha256=$ACTUAL" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Build JNI bridge (arm64-v8a only)
+        run: |
+          set -euo pipefail
+          NDK="$ANDROID_HOME/ndk/27.2.12479018"
+          cmake -S bridge/jni -B build-bridge \
+            -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI=arm64-v8a \
+            -DANDROID_PLATFORM=android-21 \
+            -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-bridge -j"$(nproc)"
+          BRIDGE="build-bridge/libarcadia-bridge.so"
+          if [ ! -f "$BRIDGE" ]; then
+            echo "bridge .so missing: $BRIDGE"
+            find build-bridge -name "*.so" | head
+            exit 1
+          fi
+          echo "BUILT_BRIDGE=$BRIDGE" >> "$GITHUB_ENV"
+
+      - name: Verify bridge
+        run: |
+          set -euo pipefail
+          BRIDGE="$BUILT_BRIDGE"
+          file "$BRIDGE"
+          file "$BRIDGE" | grep -q "ELF 64-bit.*ARM aarch64" || {
+            echo "not an ARM64 ELF: $(file "$BRIDGE")"
+            exit 1
+          }
+          NM="$ANDROID_HOME/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm"
+          "$NM" -D "$BRIDGE" > "$RUNNER_TEMP/bridge-exports.txt"
+          # Every JNI entry point the Kotlin Bridge object declares.
+          for sym in Java_app_arcadia_Bridge_nativeInit Java_app_arcadia_Bridge_nativeLoadGame Java_app_arcadia_Bridge_nativeGetAvInfo Java_app_arcadia_Bridge_nativeRunFrame Java_app_arcadia_Bridge_nativeGetFrame Java_app_arcadia_Bridge_nativeReadAudio Java_app_arcadia_Bridge_nativeSetInput Java_app_arcadia_Bridge_nativeSetOption Java_app_arcadia_Bridge_nativeSerializeSize Java_app_arcadia_Bridge_nativeSerialize Java_app_arcadia_Bridge_nativeUnserialize Java_app_arcadia_Bridge_nativeMemorySize Java_app_arcadia_Bridge_nativeReadMemory Java_app_arcadia_Bridge_nativeWriteMemory Java_app_arcadia_Bridge_nativeReset Java_app_arcadia_Bridge_nativeUnloadGame Java_app_arcadia_Bridge_nativeDeinit Java_app_arcadia_Bridge_nativeLastError; do
+            grep -q " $sym$" "$RUNNER_TEMP/bridge-exports.txt" || {
+              echo "missing JNI export: $sym"
+              cat "$RUNNER_TEMP/bridge-exports.txt"
+              exit 1
+            }
+          done
+          echo "bridge=$BRIDGE size=$(stat -c%s "$BRIDGE") sha256=$(sha256sum "$BRIDGE" | cut -d' ' -f1)" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Stage native libraries into the APK
+        run: |
+          set -euo pipefail
+          mkdir -p app/src/main/jniLibs/arm64-v8a
+          cp core/genesis_plus_gx_libretro_android.so app/src/main/jniLibs/arm64-v8a/
+          cp "$BUILT_BRIDGE" app/src/main/jniLibs/arm64-v8a/libarcadia-bridge.so
+          ls -l app/src/main/jniLibs/arm64-v8a/
+
+      - name: Run unit tests (incl. Robolectric startup gate)
+        run: ./gradlew :app:testDebugUnitTest
+
+      - name: Upload unit-test reports on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: unit-test-reports
+          path: |
+            app/build/test-results/testDebugUnitTest/
+            app/build/reports/tests/testDebugUnitTest/
+          if-no-files-found: warn
+
+      - name: Build debug APK
+        run: ./gradlew :app:assembleDebug
+
+      - name: Verify no app method exceeds 255 registers (dex guard)
+        run: |
+          set -euo pipefail
+          # HowlingDog v1.3.0: a composable grew past 256 registers,
+          # so ART rejected the class at launch (VerifyError) while
+          # the JVM (Robolectric) stayed green — CI never saw it.
+          # This guard fails the build if any app method crosses the
+          # limit again. It lives here from Phase 0, permanently;
+          # never remove it to get a build green.
+          DEXDUMP=$(ls "$ANDROID_HOME/build-tools/"*/dexdump | sort -V | tail -1)
+          export DEXDUMP
+          rm -rf /tmp/dexcheck && mkdir -p /tmp/dexcheck
+          APK=$(ls app/build/outputs/apk/debug/*.apk | head -1)
+          unzip -o -q "$APK" 'classes*.dex' -d /tmp/dexcheck
+          python3 - <<'PYEOF'
+          import glob, re, subprocess, sys
+          import os
+          dexdump = os.environ['DEXDUMP']
+          worst = []
+          for dex in sorted(glob.glob('/tmp/dexcheck/classes*.dex')):
+              out = subprocess.run([dexdump, '-d', dex], capture_output=True,
+                                   text=True, errors='replace').stdout
+              cls = name = typ = None
+              for ln in out.splitlines():
+                  m = re.match(r"\s*Class descriptor\s*: '(.*);'", ln)
+                  if m:
+                      cls = m.group(1); continue
+                  m = re.match(r"\s*name\s*: '(.*)'", ln)
+                  if m:
+                      name = m.group(1); continue
+                  m = re.match(r"\s*type\s*: '(.*)'", ln)
+                  if m:
+                      typ = m.group(1); continue
+                  m = re.match(r"\s*registers\s*: (\d+)", ln)
+                  if m and cls and cls.startswith('Lapp/arcadia/'):
+                      worst.append((int(m.group(1)), cls, name, typ))
+          worst.sort(reverse=True)
+          print('largest app methods by register count:')
+          for n, c, nm, t in worst[:8]:
+              print(f'  {n} {c} {nm}{t}')
+          bad = [w for w in worst if w[0] > 255]
+          if bad:
+              print('FAIL: methods over the 255-register limit:')
+              for n, c, nm, t in bad:
+                  print(f'  {n} {c} {nm}{t}')
+              sys.exit(1)
+          print('dex register guard OK')
+          PYEOF
+
+      - name: Verify manifest resolves in dex + landscape lock
+        run: |
+          set -euo pipefail
+          APK=$(ls app/build/outputs/apk/debug/*.apk | head -1)
+          python3 tools/verify_manifest.py "$APK"
+          AAPT=$(ls "$ANDROID_HOME/build-tools/"*/aapt2 | sort -V | tail -1)
+          BADGING=$("$AAPT" dump badging "$APK" | head -1)
+          echo "$BADGING"
+          echo "$BADGING" | grep -q "name='app.arcadia' versionCode='1' versionName='0.1.0-phase1'" || {
+            echo "APK is not app.arcadia 0.1.0-phase1/code 1: $BADGING"
+            exit 1
+          }
+
+      - name: Upload debug APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: arcadia-apk-debug
+          path: app/build/outputs/apk/debug/*.apk
+
+      - name: Upload core artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: genesis-plus-gx-android
+          path: core/genesis_plus_gx_libretro_android.so
+          if-no-files-found: error
+
+      - name: Upload bridge artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: arcadia-bridge-android
+          path: ${{ env.BUILT_BRIDGE }}
+          if-no-files-found: error
+
+  release:
+    name: Attach APK to release
+    # Tags only, and only after the build job has verified the APK
+    # (dex guard, manifest verification, package/version). The release
+    # is therefore never created from an unverified build.
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Check out source (for the release notes)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Download debug APK
+        uses: actions/download-artifact@v4
+        with:
+          name: arcadia-apk-debug
+          path: release-apk
+
+      - name: Create release and attach APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          TAG="${GITHUB_REF#refs/tags/}"
+          APK_SRC=$(ls release-apk/*.apk)
+          [ "$(ls release-apk/*.apk | wc -l)" -eq 1 ] || {
+            echo "expected exactly one APK in release-apk/, found:"
+            ls -l release-apk/
+            exit 1
+          }
+          [ -s "$APK_SRC" ] || {
+            echo "release APK is empty: $APK_SRC"
+            exit 1
+          }
+          APK="arcadia-$TAG.apk"
+          cp "$APK_SRC" "$APK"
+          SIZE=$(stat -c%s "$APK")
+          SHA256=$(sha256sum "$APK" | cut -d' ' -f1)
+          echo "attaching $APK ($SIZE bytes, sha256 $SHA256) to release $TAG"
+          {
+            cat RELEASE_NOTES.md
+            echo ""
+            echo "- Tag $TAG, commit $GITHUB_SHA; workflow run $GITHUB_RUN_ID."
+            echo "- Debug-signed APK (CI debug key): $APK, $SIZE bytes, SHA-256: \`$SHA256\`."
+            echo "- Verified by the build job: dex register guard, manifest-to-dex resolution, landscape lock, package app.arcadia 0.1.0-phase1 / code 1."
+          } > release-notes-final.md
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "release $TAG already exists — refreshing its notes and uploading the asset"
+            gh release edit "$TAG" --notes-file release-notes-final.md
+          else
+            gh release create "$TAG" --title "Arcadia $TAG" --notes-file release-notes-final.md
+          fi
+          gh release upload "$TAG" "$APK" --clobber
+          echo "release $TAG now carries:"
+          gh release view "$TAG" --json assets --jq '.assets[].name'
