@@ -63,7 +63,7 @@ fun SettingsScreen(onBack: () -> Unit) {
             Text("Settings", fontSize = 20.sp, fontWeight = FontWeight.Bold)
             Button(onClick = onBack) { Text("Back") }
         }
-        Text("Arcadia 0.1.1", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+        Text("Arcadia 0.1.2", fontSize = 16.sp, fontWeight = FontWeight.Bold)
         Text(
             "Arcadia is unofficial and is not affiliated with or endorsed by Sega. " +
                 "Sega, Genesis, Mega Drive, Master System, Game Gear, Sega CD and " +

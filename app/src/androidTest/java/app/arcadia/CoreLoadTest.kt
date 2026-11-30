@@ -16,6 +16,11 @@ import org.junit.runner.RunWith
  * game failed on Robert's phone with dlopen "library not found",
  * because extractNativeLibs was false and the bridge dlopened a
  * bare file name the linker never searches for inside the APK.
+ * v0.1.1 fixed both of those and still failed on device: the core
+ * file had no "lib" filename prefix, so AOSP's
+ * NativeLibrariesIterator skipped it at install (clean install
+ * and update alike) and even the absolute-path dlopen found
+ * nothing — v0.1.2 renamed it libgenesis_plus_gx_libretro_android.so.
  *
  * This test runs on an arm64 device/emulator only. It is NOT run
  * in GitHub CI: hosted runners are x86_64 and cannot load an

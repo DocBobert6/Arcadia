@@ -9,7 +9,12 @@ pinned prebuilt .so from the libretro buildbot and verifies it in CI.
   genesis_plus_gx_libretro_android.so.zip
   - size: 1,134,059 bytes
   - SHA-256: 6c4f495482af0c8d79d46d93625f9c8a9d9d49caf4fa803f9ea1213a8fdda4a2
-- Core .so in this repo (core/genesis_plus_gx_libretro_android.so):
+- Core .so in this repo (core/libgenesis_plus_gx_libretro_android.so):
+  - Renamed 2026-11-30 (v0.1.2) with a "lib" prefix: AOSP's
+    NativeLibrariesIterator only extracts an APK .so entry whose
+    filename starts with "lib", so the unprefixed name was skipped
+    at install and dlopen failed on device even with
+    extractNativeLibs=true. Content/SHA unchanged by the rename.
   - size: 11,071,592 bytes
   - SHA-256: 20723c106d23177dc38f69b1415021ed7acec0ac54927dca3cbb0e20937692e1
   - `file`: ELF 64-bit LSB shared object, ARM aarch64, stripped

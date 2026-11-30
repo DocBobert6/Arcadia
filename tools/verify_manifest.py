@@ -129,10 +129,31 @@ def main():
         sys.exit(1)
     print("extractNativeLibs=true: OK")
 
-    # The core .so must be present under lib/arm64-v8a in the APK.
+    # The core .so must be present under lib/arm64-v8a in the APK,
+    # AND every .so under lib/ must carry a "lib" filename prefix.
+    # v0.1.2 lesson (confirmed twice): AOSP's NativeLibrariesIterator
+    # only extracts an APK entry if it ends .so AND its filename
+    # starts with "lib". The v0.1.1 core was
+    # genesis_plus_gx_libretro_android.so — no "lib" prefix — so the
+    # installer skipped it on clean install AND update alike, and
+    # dlopen failed even with extractNativeLibs=true and an
+    # absolute-path dlopen. Any unprefixed .so under lib/ fails
+    # the build here, so this can never ship again.
     with zipfile.ZipFile(apk) as z:
         names_in_apk = z.namelist()
-        core_entry = "lib/arm64-v8a/genesis_plus_gx_libretro_android.so"
+        unprefixed = [
+            n for n in names_in_apk
+            if n.startswith("lib/") and n.endswith(".so")
+            and not n.rsplit("/", 1)[-1].startswith("lib")
+        ]
+        if unprefixed:
+            print(
+                "FAIL: .so entries under lib/ without a 'lib' filename "
+                f"prefix — the installer would skip them at install: {unprefixed}"
+            )
+            sys.exit(1)
+        print("all .so entries under lib/ carry a 'lib' prefix: OK")
+        core_entry = "lib/arm64-v8a/libgenesis_plus_gx_libretro_android.so"
         if core_entry not in names_in_apk:
             print(f"FAIL: core .so missing from APK: {core_entry}")
             sys.exit(1)

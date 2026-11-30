@@ -284,6 +284,15 @@ Java_app_arcadia_Bridge_nativeInit(JNIEnv *env, jobject /* thiz */, jstring syst
     // here is absolute; the bare name survives only as a fallback.
     // Every path tried is recorded, so a future failure is
     // diagnosable from nativeLastError() alone.
+    //
+    // v0.1.2 lesson: extractNativeLibs=true alone was NOT enough.
+    // The core file itself was genesis_plus_gx_libretro_android.so
+    // — no "lib" prefix — and AOSP's NativeLibrariesIterator only
+    // extracts an APK entry if it ends .so AND its filename starts
+    // with "lib", so the installer skipped it on clean install and
+    // update alike and even the absolute-path dlopen found nothing.
+    // The file is therefore named libgenesis_plus_gx_libretro_android.so
+    // everywhere (core/, bridge, pin, CI gates). Never rename it back.
     const char *kCoreFile = "libgenesis_plus_gx_libretro_android.so";
     // The "/lib...so" suffix as ONE string literal, deliberately:
     // CI greps the built bridge binary for exactly this literal to

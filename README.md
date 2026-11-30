@@ -78,16 +78,21 @@ Arcadia ships no games, BIOS files, or keys, and downloads none. Users
 supply dumps of games they own, and import their own BIOS in onboarding
 or Settings.
 
-## Status — Phase 0 + 1 (v0.1.1, shipped)
+## Status — Phase 0 + 1 (v0.1.2, shipped)
 
-v0.1.1 fixes three device-proven failures from v0.1.0-phase1: games
-failed to launch (dlopen "library not found" — extractNativeLibs
-was false and the bridge dlopened a bare name), zipped games were
-not found or playable, and games in subfolders were missed. The
-core now loads by absolute path under the native library directory,
-zips are scanned and extracted on demand at launch, and the scan
-walks to depth 16 with path-based entry ids. Scan diagnostics are
-shown in Settings.
+v0.1.2 fixes the one failure v0.1.1 did not: games still would not
+launch on Robert's phone. v0.1.1 had fixed extractNativeLibs and
+the absolute-path dlopen, but the core file itself was
+genesis_plus_gx_libretro_android.so — no "lib" filename prefix —
+and AOSP's NativeLibrariesIterator only extracts an APK .so entry
+whose filename starts with "lib", so the installer skipped it on
+clean install and update alike and even the absolute-path dlopen
+found nothing. The core is now renamed
+libgenesis_plus_gx_libretro_android.so everywhere (same bytes, same
+SHA-256 pin), and CI now fails the build if any .so under lib/
+lacks the "lib" prefix. The launcher icon is also fixed: the A was
+slightly too zoomed in, so it is now scaled inside the adaptive-icon
+safe zone (260 px in the 432 px foreground) with proper padding.
 
 - Public repo, GPL-3.0-only frontend.
 - Boot screen (just ARCADIA on black), app icon (just the A), landscape shell.
@@ -117,7 +122,8 @@ CI builds the debug APK on every push to main (see .github/workflows/android.yml
 pinned-core verification (SHA-256 + ARM64 + retro_* exports), JNI bridge
 build, unit tests including the Robolectric startup gate, 255-register dex
 guard, manifest-to-dex verification, landscape-lock check, and the v0.1.1
-core-load gates (extractNativeLibs=true, core in APK, absolute-path dlopen
+core-load gates (extractNativeLibs=true, core in APK under a
+lib-prefixed name, no unprefixed .so under lib/, absolute-path dlopen
 in the bridge binary; the instrumented CoreLoadTest runs on an arm64 device). Tags v* get a
 GitHub release with the APK attached by the release job.
 

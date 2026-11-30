@@ -1,36 +1,33 @@
-# Arcadia 0.1.1 — device-proven fixes
+# Arcadia 0.1.2 — core actually launches now + icon fix
 
-Fixes three failures Robert found on his Pixel 10a in v0.1.0-phase1.
-No UI redesign in this release — the UI is unchanged; that work is
-separate, in the plan/mockup.
+Fixes the one failure v0.1.1 did not: on Robert's Pixel 10a, games
+still would not launch — the v0.1.1 absolute-path dlopen was tried
+and the file was still not there, on a clean install ("I uninstalled
+old first"). No UI redesign in this release — that work is separate,
+in the plan/mockup (Phase 1.5).
 
 ## Fixed
 
-- **Games now launch.** v0.1.0-phase1 failed every launch with
-  `Core failed to start: dlopen failed: library
-  "libgenesis_plus_gx_libretro_android.so" not found`, even though
-  the core was in the APK. Root cause: the built manifest had
-  `android:extractNativeLibs=false` (the AGP default — it was set
-  nowhere in source), so the .so was never extracted at install,
-  and the bridge dlopened a bare file name the Android linker never
-  searches for inside the APK. Fixed both ways: the manifest now
-  sets `extractNativeLibs="true"`, and the bridge dlopens the core
-  by absolute path under the app's native library directory (bare
-  name kept only as a fallback), with every path tried reported in
-  the error message. A permanent CI gate now proves the .so loads:
-  manifest check + core present in the APK + the bridge binary
-  containing the absolute-path dlopen, plus an instrumented load
-  test to run on an arm64 device.
-- **Zipped games play without unzipping.** `.zip` files are now
-  scanned: each inner game file is listed as its own game, and on
-  launch the member is extracted on demand into the staging dir
-  (a `.cue` inside a zip pulls its referenced files from the same
-  zip). Unsafe entry names and entries over 512 MB are skipped.
-- **Games in subfolders are found.** The scan no longer stops at
-  depth 4 — it walks to depth 16 with cycle protection — and entry
-  ids now come from the relative path, so same-name games in
-  different subfolders no longer collide. Settings now shows a scan
-  diagnostic (folders visited, files seen, zips, games found).
+- **Games now launch.** v0.1.1 fixed `extractNativeLibs` and the
+  absolute-path dlopen, but the core file itself was
+  `genesis_plus_gx_libretro_android.so` — no "lib" filename prefix.
+  AOSP's NativeLibrariesIterator only extracts an APK entry if it
+  ends `.so` AND its filename starts with "lib", so the installer
+  skipped the core on clean install and update alike, and even the
+  absolute-path dlopen under `nativeLibraryDir` found nothing.
+  The core is now renamed `libgenesis_plus_gx_libretro_android.so`
+  everywhere it matters — in `core/`, in the bridge dlopen path,
+  in `core/CORE-PIN.md` and the CI gates — same bytes, same SHA-256
+  pin. `extractNativeLibs=true` is kept. A permanent CI gate now
+  fails the build if any `.so` under `lib/` in the APK lacks the
+  "lib" prefix, so this can never ship again.
+- **Launcher icon no longer zoomed in.** The A occupied 338x333 px
+  of the 432x432 foreground (78% wide) — outside the adaptive-icon
+  safe zone (61%, ~264 px) — so it looked cropped in the launcher
+  and install dialog. It is now scaled to 260 px inside the safe
+  zone with proper padding, verified from a rendered icon, and the
+  legacy launcher sizes are regenerated from the corrected
+  foreground.
 
 ## Not in this release
 

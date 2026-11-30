@@ -6,6 +6,12 @@ package app.arcadia
  * libgenesis_plus_gx_libretro_android.so (its SONAME is the generic
  * "libretro.so", so link-time binding would look for the wrong file
  * name at runtime — dlopen by the real file name is deliberate).
+ * The "lib" prefix on the file name is load-bearing, not cosmetic:
+ * AOSP's NativeLibrariesIterator only extracts an APK .so entry
+ * whose filename starts with "lib" — v0.1.1 shipped the core as
+ * genesis_plus_gx_libretro_android.so, the installer skipped it,
+ * and the launch failed on device even with extractNativeLibs=true
+ * (v0.1.2 renamed it; never rename it back).
  *
  * The native library is loaded lazily, only when a game starts.
  * Nothing on the boot/library path touches it, so the Robolectric
