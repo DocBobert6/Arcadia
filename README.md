@@ -78,7 +78,16 @@ Arcadia ships no games, BIOS files, or keys, and downloads none. Users
 supply dumps of games they own, and import their own BIOS in onboarding
 or Settings.
 
-## Status — Phase 0 + 1 (v0.1.0-phase1, shipped)
+## Status — Phase 0 + 1 (v0.1.1, shipped)
+
+v0.1.1 fixes three device-proven failures from v0.1.0-phase1: games
+failed to launch (dlopen "library not found" — extractNativeLibs
+was false and the bridge dlopened a bare name), zipped games were
+not found or playable, and games in subfolders were missed. The
+core now loads by absolute path under the native library directory,
+zips are scanned and extracted on demand at launch, and the scan
+walks to depth 16 with path-based entry ids. Scan diagnostics are
+shown in Settings.
 
 - Public repo, GPL-3.0-only frontend.
 - Boot screen (just ARCADIA on black), app icon (just the A), landscape shell.
@@ -107,7 +116,9 @@ or Settings.
 CI builds the debug APK on every push to main (see .github/workflows/android.yml):
 pinned-core verification (SHA-256 + ARM64 + retro_* exports), JNI bridge
 build, unit tests including the Robolectric startup gate, 255-register dex
-guard, manifest-to-dex verification, landscape-lock check. Tags v* get a
+guard, manifest-to-dex verification, landscape-lock check, and the v0.1.1
+core-load gates (extractNativeLibs=true, core in APK, absolute-path dlopen
+in the bridge binary; the instrumented CoreLoadTest runs on an arm64 device). Tags v* get a
 GitHub release with the APK attached by the release job.
 
 Local Gradle builds are not supported in the sandbox used to develop this

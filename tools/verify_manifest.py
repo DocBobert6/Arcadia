@@ -13,7 +13,39 @@ Usage: python3 tools/verify_manifest.py <apk>
 Exits non-zero on any failure. This is the Rosie S4 lesson: a
 manifest naming a class that does not exist kills the app at launch
 while unit tests stay green.
+Plus the Arcadia v0.1.1 lesson: the core .so can be present in the
+APK with every static check green and still fail to load on device
+— v0.1.0-phase1 shipped extractNativeLibs=false (the AGP default
+for minSdk 24) and a bare-name dlopen, so the launch died with
+"library not found". This gate therefore also requires
+extractNativeLibs=true on the application element AND the core .so
+present under lib/arm64-v8a in the APK. The bridge binary's
+absolute-path dlopen is checked separately in android.yml
+(strings on the built bridge .so), and the instrumented
+CoreLoadTest proves the real load on an arm64 device.
 """
+
+
+def parse_extract_native_libs(xml: str):
+    """extractNativeLibs from aapt2 xmltree text -> True/False/None.
+
+    aapt2 prints booleans either as the string ("true"/"false") or
+    as a typed hex value, e.g.
+    `android:extractNativeLibs(0x0101046d)=(type 0x12)0xffffffff`
+    for true and `...0x00000000` for false. None means the
+    attribute is absent entirely (not set anywhere in source).
+    """
+    for ln in xml.splitlines():
+        m = re.search(r"extractNativeLibs\(0x[0-9a-f]+\)\s*=\s*(.+)", ln)
+        if not m:
+            continue
+        v = m.group(1).strip().strip('"').lower()
+        if "true" in v or "0xffffffff" in v:
+            return True
+        if "false" in v or v.endswith("0x00000000") or v.endswith("0x0"):
+            return False
+        return None
+    return None
 import glob
 import os
 import re
@@ -80,6 +112,34 @@ def main():
     print("package:", pkg)
     if pkg != "app.arcadia":
         print("FAIL: package is not app.arcadia")
+        sys.exit(1)
+
+    # v0.1.1 load gate (static half): the installer must extract
+    # native libs, or the core can never be dlopened on device.
+    # The attribute must be explicitly true — absent means the AGP
+    # default, which was false for minSdk 24 in v0.1.0-phase1.
+    enl = parse_extract_native_libs(xml)
+    print("extractNativeLibs:", enl)
+    if enl is not True:
+        print(
+            "FAIL: android:extractNativeLibs is not true "
+            f"(parsed: {enl}) — the core .so would never be extracted "
+            "and dlopen would fail on device (v0.1.0-phase1 failure)"
+        )
+        sys.exit(1)
+    print("extractNativeLibs=true: OK")
+
+    # The core .so must be present under lib/arm64-v8a in the APK.
+    with zipfile.ZipFile(apk) as z:
+        names_in_apk = z.namelist()
+        core_entry = "lib/arm64-v8a/genesis_plus_gx_libretro_android.so"
+        if core_entry not in names_in_apk:
+            print(f"FAIL: core .so missing from APK: {core_entry}")
+            sys.exit(1)
+        core_size = z.getinfo(core_entry).file_size
+    print(f"core .so present in APK: {core_entry} ({core_size} bytes)")
+    if core_size < 1_000_000:
+        print(f"FAIL: core .so implausibly small: {core_size} bytes")
         sys.exit(1)
 
     if "android.permission.INTERNET" in run([aapt2, "dump", "permissions", apk]):

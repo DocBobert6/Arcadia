@@ -16,6 +16,8 @@ import java.io.File
  *  - .cue — the cue plus every FILE it references, same names.
  *  - .m3u — the playlist plus every file it lists.
  *  - .chd/.iso — the file itself.
+ *  - a game inside a .zip — the member is extracted on demand
+ *    from its zip (same rules above, siblings from the same zip).
  * Nothing is copied out of the games folder permanently; the staging
  * dir is per-game cache and can be cleared any time.
  */
@@ -42,18 +44,45 @@ object GameStaging {
      * Copy [entry]'s file (plus CD siblings) from the SAF tree into
      * the staging dir. Returns the staged file to hand to the core,
      * or null on failure.
+     *
+     * Zip members (entry.zipUri/zipEntryName set) are extracted on
+     * demand from their zip — the core never sees a zip, only the
+     * extracted real file. A .cue inside a zip pulls its referenced
+     * files from the same zip; a plain .cue pulls siblings from the
+     * folder tree as before.
      */
     fun stage(context: Context, entry: GameEntry, folderUri: Uri?): File? {
         val dir = stageDir(context, entry.id)
         if (!dir.exists()) dir.mkdirs()
         return try {
             val resolver: ContentResolver = context.contentResolver
-            val uri = Uri.parse(entry.uri)
             val target = File(dir, entry.fileName)
+            val ext = LibraryScan.extensionOf(entry.fileName)
+            if (entry.zipUri != null && entry.zipEntryName != null) {
+                val zipUri = Uri.parse(entry.zipUri)
+                if (!extractZipMember(resolver, zipUri, entry.zipEntryName, target)) return null
+                if (ext == "cue" || ext == "m3u") {
+                    val text = target.readText()
+                    val siblings = if (ext == "cue") cueReferencedFiles(text)
+                    else m3uListedFiles(text)
+                    for (name in siblings) {
+                        if (!ZipSupport.isSafeEntryName(name)) continue
+                        // Stage under the bare name: the core resolves
+                        // siblings by name in the staging dir, and a
+                        // "disc/game.bin" reference must not demand
+                        // a subfolder that does not exist there.
+                        extractZipMember(
+                            resolver, zipUri, name,
+                            File(dir, name.substringAfterLast('/')),
+                        )
+                    }
+                }
+                return target
+            }
+            val uri = Uri.parse(entry.uri)
             resolver.openInputStream(uri)?.use { input ->
                 target.outputStream().use { output -> input.copyTo(output) }
             } ?: return null
-            val ext = LibraryScan.extensionOf(entry.fileName)
             if (ext == "cue" || ext == "m3u") {
                 val text = target.readText()
                 val siblings = if (ext == "cue") cueReferencedFiles(text)
@@ -74,6 +103,41 @@ object GameStaging {
         } catch (_: Exception) {
             null
         }
+    }
+
+    /**
+     * Extract one member of a SAF zip into [target]. A .cue's
+     * sibling may live in a subfolder of the zip while the cue names
+     * only the bare file name, so an exact-name miss retries with a
+     * basename match against the zip's member list.
+     */
+    private fun extractZipMember(
+        resolver: ContentResolver,
+        zipUri: Uri,
+        entryName: String,
+        target: File,
+    ): Boolean {
+        if (!ZipSupport.isSafeEntryName(entryName)) return false
+        val direct = resolver.openInputStream(zipUri)?.use { input ->
+            target.outputStream().use { out ->
+                ZipSupport.extractMember(input, entryName, out)
+            }
+        } ?: false
+        if (direct) return true
+        // Retry: the cue names "game.bin" but the zip stores it as
+        // "disc/game.bin" — match on the bare name, first hit wins.
+        val wantedBase = entryName.substringAfterLast('/')
+        val match = resolver.openInputStream(zipUri)?.use { input ->
+            ZipSupport.listMembers(input).firstOrNull {
+                it.name.substringAfterLast('/') == wantedBase
+            }?.name
+        }
+        if (match == null || match == entryName) return false
+        return resolver.openInputStream(zipUri)?.use { input ->
+            target.outputStream().use { out ->
+                ZipSupport.extractMember(input, match, out)
+            }
+        } ?: false
     }
 
     private fun findInTree(folder: DocumentFile?, name: String): DocumentFile? {

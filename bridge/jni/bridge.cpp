@@ -1,9 +1,14 @@
 /* Arcadia — JNI bridge to the Genesis Plus GX libretro core.
  *
  * Fresh code against the libretro API. The core is loaded with
- * dlopen() by its real file name (libgenesis_plus_gx_libretro_android.so):
+ * dlopen() by ABSOLUTE path under the app's native library
+ * directory (passed from Kotlin as applicationInfo.nativeLibraryDir):
  * its SONAME is the generic "libretro.so", so link-time binding would
- * look for the wrong file name at runtime.
+ * look for the wrong file name at runtime, and a bare-name dlopen
+ * does not search inside the APK — v0.1.0-phase1 shipped
+ * extractNativeLibs=false, so there was no extracted copy and the
+ * launch failed on device with "library not found". The bare name
+ * survives only as a fallback if the absolute path fails.
  *
  * Frame path: the core's video callback copies the latest frame into
  * a 720x576 ARGB buffer (the core's maximum geometry); Kotlin pulls
@@ -259,17 +264,55 @@ bool load_sym(const char *name, T &out) {
 extern "C" {
 
 JNIEXPORT jboolean JNICALL
-Java_app_arcadia_Bridge_nativeInit(JNIEnv *env, jobject /* thiz */, jstring systemDir) {
+Java_app_arcadia_Bridge_nativeInit(JNIEnv *env, jobject /* thiz */, jstring systemDir,
+                                   jstring nativeLibDir) {
     if (g_core != nullptr) return JNI_TRUE;  // already initialised
     const char *dir = env->GetStringUTFChars(systemDir, nullptr);
     g_system_dir = dir ? dir : "";
     if (dir) env->ReleaseStringUTFChars(systemDir, dir);
+    const char *libDir = env->GetStringUTFChars(nativeLibDir, nullptr);
+    std::string native_dir = libDir ? libDir : "";
+    if (libDir) env->ReleaseStringUTFChars(nativeLibDir, libDir);
 
-    g_core = dlopen("libgenesis_plus_gx_libretro_android.so", RTLD_NOW | RTLD_LOCAL);
+    // The core must be dlopened by ABSOLUTE path under the app's
+    // native library directory. A bare file name does not work on
+    // device: the Android linker never searches inside the APK, and
+    // with extractNativeLibs=false (the v0.1.0-phase1 default) there
+    // was no extracted copy anywhere — dlopen failed with exactly
+    // "library libgenesis_plus_gx_libretro_android.so not found".
+    // The manifest now sets extractNativeLibs=true AND the path
+    // here is absolute; the bare name survives only as a fallback.
+    // Every path tried is recorded, so a future failure is
+    // diagnosable from nativeLastError() alone.
+    const char *kCoreFile = "libgenesis_plus_gx_libretro_android.so";
+    // The "/lib...so" suffix as ONE string literal, deliberately:
+    // CI greps the built bridge binary for exactly this literal to
+    // prove the absolute-path dlopen is present (see android.yml).
+    // Building it as "/" + kCoreFile would leave no such literal
+    // in the binary and the gate would fail on a correct build.
+    const char *kCoreAbsSuffix = "/libgenesis_plus_gx_libretro_android.so";
+    std::string tried;
+    std::string abs_path = native_dir + kCoreAbsSuffix;
+    dlerror();
+    g_core = dlopen(abs_path.c_str(), RTLD_NOW | RTLD_LOCAL);
+    tried += abs_path;
     if (!g_core) {
         const char *err = dlerror();
-        g_last_error = err ? err : "dlopen failed";
-        LOGE("dlopen failed: %s", g_last_error.c_str());
+        tried += " -> ";
+        tried += err ? err : "dlopen failed";
+        dlerror();
+        g_core = dlopen(kCoreFile, RTLD_NOW | RTLD_LOCAL);
+        tried += "; fallback ";
+        tried += kCoreFile;
+        if (!g_core) {
+            const char *err2 = dlerror();
+            tried += " -> ";
+            tried += err2 ? err2 : "dlopen failed";
+        }
+    }
+    if (!g_core) {
+        g_last_error = "dlopen failed; tried: " + tried;
+        LOGE("%s", g_last_error.c_str());
         return JNI_FALSE;
     }
     bool ok = true;

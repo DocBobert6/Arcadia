@@ -45,7 +45,7 @@ class GameSession(
         }
         val biosDir = File(context.filesDir, "bios")
         if (!biosDir.exists()) biosDir.mkdirs()
-        if (!Bridge.nativeInit(biosDir.absolutePath)) {
+        if (!Bridge.nativeInit(biosDir.absolutePath, context.applicationInfo.nativeLibraryDir)) {
             onError("Core failed to start: ${Bridge.nativeLastError()}")
             return false
         }

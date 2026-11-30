@@ -17,8 +17,13 @@ data class GameEntry(
     val title: String,
     val system: GameSystem,
     val sizeBytes: Long,
-    /** Content URI (SAF) of the file, as a string. */
+    /** Content URI (SAF) of the file, as a string. For a game inside
+     *  a .zip this is the zip file's URI — see [zipEntryName]. */
     val uri: String,
+    /** SAF URI of the containing .zip, when this game is a zip member. */
+    val zipUri: String? = null,
+    /** Entry name inside the zip, when this game is a zip member. */
+    val zipEntryName: String? = null,
 )
 
 /**
@@ -32,8 +37,12 @@ data class GameEntry(
  *  - sg -> SG-1000; sms -> Master System; gg -> Game Gear
  *  - md, gen, smd, 68k, sgd, mdx, bms -> Genesis
  *  - cue, chd, iso, m3u -> Sega CD
- *  - bin -> Sega CD only when a .cue with the same stem exists in the
- *    same scan (a CD data track); a standalone .bin is a Genesis ROM.
+ *  - bin -> Sega CD only when a .cue with the same stem exists in
+ *    the same folder (or the same zip for zip members); a standalone
+ *    .bin is a Genesis ROM.
+ *  - zip -> never a game itself; its members arrive as separate
+ *    rows (zipUri/zipEntryName) and are classified by their own
+ *    inner extension, so zipped games play without unzipping.
  *  - anything else is ignored (not a game file).
  */
 object LibraryScan {
@@ -49,6 +58,11 @@ object LibraryScan {
         val dot = name.lastIndexOf('.')
         return if (dot >= 0 && dot < name.length - 1) name.substring(dot + 1).lowercase() else ""
     }
+
+    /** True when the extension is one scan() classifies as a game. */
+    fun isGameExtension(ext: String): Boolean =
+        ext == "sg" || ext == "sms" || ext == "gg" || ext in GENESIS_EXTS ||
+            ext == "cue" || ext == "chd" || ext == "iso" || ext == "m3u" || ext == "bin"
 
     /** Human title from a file name: strip extension, underscores/dots to spaces. */
     fun titleFromFileName(name: String): String {
@@ -71,23 +85,57 @@ object LibraryScan {
         return h.toString(16)
     }
 
-    data class FoundFile(val name: String, val sizeBytes: Long, val uri: String)
+    /**
+     * One file found by walking the games folder. [relativePath] is
+     * the path inside the picked folder (e.g. "sub/deep/Sonic.md");
+     * it is what the entry id is built from, so same-name games in
+     * different subfolders never collide. For a game inside a .zip,
+     * [relativePath] is "<zip path>!<inner path>" and [zipUri] /
+     * [zipEntryName] name the container and the member to extract.
+     */
+    data class FoundFile(
+        val name: String,
+        val sizeBytes: Long,
+        val uri: String,
+        val relativePath: String = name,
+        val zipUri: String? = null,
+        val zipEntryName: String? = null,
+    )
+
+    /** Container a file lives in, for .bin/.cue stem matching: plain
+     *  files match only cues in the same folder, zip members only
+     *  cues in the same zip (and same inner folder). */
+    private fun containerKey(f: FoundFile): String {
+        if (f.zipUri != null) {
+            val innerDir = f.zipEntryName?.substringBeforeLast('/', "") ?: ""
+            return "zip:${f.zipUri}!$innerDir"
+        }
+        return "dir:" + f.relativePath.substringBeforeLast('/', "")
+    }
 
     fun scan(files: List<FoundFile>): List<GameEntry> {
+        // .cue stems, scoped per container — a .bin is Sega CD only
+        // when a .cue with the same stem sits in the same folder
+        // (or the same zip). A cue in another folder/zip must not
+        // reclassify an unrelated .bin.
         val cueStems = files
             .filter { extensionOf(it.name) == "cue" }
-            .map { fileStem(it.name).lowercase() }
+            .map { containerKey(it) to fileStem(it.name).lowercase() }
             .toSet()
         val entries = ArrayList<GameEntry>()
         for (f in files) {
             val ext = extensionOf(f.name)
+            // A .zip itself is never a game; its members arrive as
+            // separate FoundFiles (zipUri/zipEntryName set) and are
+            // classified by their own inner extension.
+            if (ext == "zip") continue
             val system = when (ext) {
                 "sg" -> GameSystem.SG1000
                 "sms" -> GameSystem.MASTER_SYSTEM
                 "gg" -> GameSystem.GAME_GEAR
                 in GENESIS_EXTS -> GameSystem.GENESIS
                 "cue", "chd", "iso", "m3u" -> GameSystem.SEGA_CD
-                "bin" -> if (fileStem(f.name).lowercase() in cueStems) {
+                "bin" -> if ((containerKey(f) to fileStem(f.name).lowercase()) in cueStems) {
                     GameSystem.SEGA_CD
                 } else {
                     GameSystem.GENESIS
@@ -96,12 +144,14 @@ object LibraryScan {
             } ?: continue
             entries.add(
                 GameEntry(
-                    id = idFor(f.name),
+                    id = idFor(f.relativePath),
                     fileName = f.name,
                     title = titleFromFileName(f.name),
                     system = system,
                     sizeBytes = f.sizeBytes,
                     uri = f.uri,
+                    zipUri = f.zipUri,
+                    zipEntryName = f.zipEntryName,
                 )
             )
         }

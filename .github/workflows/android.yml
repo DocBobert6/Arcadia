@@ -147,6 +147,21 @@ jobs:
               exit 1
             }
           done
+          # v0.1.1 load gate (host half): the bridge binary must
+          # dlopen the core by ABSOLUTE path under the app's native
+          # library directory. The v0.1.0-phase1 bridge contained only
+          # the bare file name, which the Android linker never finds
+          # inside the APK — that string alone is what shipped the
+          # "library not found" launch failure. The absolute path is
+          # built as nativeLibDir + "/libgenesis_plus_gx_...so", so
+          # the "/libgenesis_plus_gx_libretro_android.so" literal
+          # must be present in the binary. (The bare name remains
+          # as a fallback, so its presence proves nothing.)
+          grep -a -F "/libgenesis_plus_gx_libretro_android.so" "$BRIDGE" || {
+            echo "FAIL: bridge has no absolute-path core dlopen — v0.1.0-phase1 failure would recur"
+            exit 1
+          }
+          echo "bridge absolute-path core dlopen: OK"
           echo "bridge=$BRIDGE size=$(stat -c%s "$BRIDGE") sha256=$(sha256sum "$BRIDGE" | cut -d' ' -f1)" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Stage native libraries into the APK
@@ -157,6 +172,16 @@ jobs:
           cp "$BUILT_BRIDGE" app/src/main/jniLibs/arm64-v8a/libarcadia-bridge.so
           ls -l app/src/main/jniLibs/arm64-v8a/
 
+      # Unit tests only. The instrumented CoreLoadTest
+      # (app/src/androidTest) is NOT run here: the core is arm64-only
+      # and hosted runners are x86_64, so an x86_64 emulator cannot
+      # load it; an arm64 emulator image under QEMU on a hosted
+      # runner is impractically slow and flaky. Run CoreLoadTest on
+      # a real arm64 device/emulator before any release that touches
+      # the core load path. CI enforces the host-side load gates
+      # instead: manifest extractNativeLibs=true + core present in
+      # the APK (verify_manifest.py) and the bridge binary's
+      # absolute-path dlopen (Verify bridge step above).
       - name: Run unit tests (incl. Robolectric startup gate)
         run: ./gradlew :app:testDebugUnitTest
 
@@ -230,8 +255,8 @@ jobs:
           AAPT=$(ls "$ANDROID_HOME/build-tools/"*/aapt2 | sort -V | tail -1)
           BADGING=$("$AAPT" dump badging "$APK" | head -1)
           echo "$BADGING"
-          echo "$BADGING" | grep -q "name='app.arcadia' versionCode='1' versionName='0.1.0-phase1'" || {
-            echo "APK is not app.arcadia 0.1.0-phase1/code 1: $BADGING"
+          echo "$BADGING" | grep -q "name='app.arcadia' versionCode='2' versionName='0.1.1'" || {
+            echo "APK is not app.arcadia 0.1.1/code 2: $BADGING"
             exit 1
           }
 
@@ -303,7 +328,7 @@ jobs:
             echo ""
             echo "- Tag $TAG, commit $GITHUB_SHA; workflow run $GITHUB_RUN_ID."
             echo "- Debug-signed APK (CI debug key): $APK, $SIZE bytes, SHA-256: \`$SHA256\`."
-            echo "- Verified by the build job: dex register guard, manifest-to-dex resolution, landscape lock, package app.arcadia 0.1.0-phase1 / code 1."
+            echo "- Verified by the build job: dex register guard, manifest-to-dex resolution, landscape lock, package app.arcadia 0.1.1 / code 2, core-load gates (extractNativeLibs=true, core in APK, absolute-path dlopen in bridge)."
           } > release-notes-final.md
           if gh release view "$TAG" >/dev/null 2>&1; then
             echo "release $TAG already exists — refreshing its notes and uploading the asset"

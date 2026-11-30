@@ -38,7 +38,21 @@ object Bridge {
 
     fun loadError(): String? = loadError
 
-    external fun nativeInit(systemDir: String): Boolean
+    /**
+     * Load the bridge .so and initialise the core.
+     *
+     * [nativeLibDir] is context.applicationInfo.nativeLibraryDir —
+     * the directory the installer extracts native libraries into
+     * (see android:extractNativeLibs="true" in the manifest). The
+     * bridge dlopens the core by absolute path under it, with the
+     * bare file name only as a fallback. Never pass a bare name
+     * alone: on a device the Android linker does not search inside
+     * the APK, so a bare-name dlopen fails when the .so was never
+     * extracted — exactly the v0.1.0-phase1 failure on Robert's
+     * phone (dlopen failed: library
+     * "libgenesis_plus_gx_libretro_android.so" not found).
+     */
+    external fun nativeInit(systemDir: String, nativeLibDir: String): Boolean
     external fun nativeLoadGame(path: String): Boolean
     /** Returns [baseW, baseH, maxW, maxH, fpsMilli, sampleRateHz]. */
     external fun nativeGetAvInfo(): IntArray

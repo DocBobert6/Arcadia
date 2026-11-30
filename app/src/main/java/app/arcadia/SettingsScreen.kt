@@ -63,7 +63,7 @@ fun SettingsScreen(onBack: () -> Unit) {
             Text("Settings", fontSize = 20.sp, fontWeight = FontWeight.Bold)
             Button(onClick = onBack) { Text("Back") }
         }
-        Text("Arcadia 0.1.0-phase1", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+        Text("Arcadia 0.1.1", fontSize = 16.sp, fontWeight = FontWeight.Bold)
         Text(
             "Arcadia is unofficial and is not affiliated with or endorsed by Sega. " +
                 "Sega, Genesis, Mega Drive, Master System, Game Gear, Sega CD and " +
@@ -112,6 +112,15 @@ fun SettingsScreen(onBack: () -> Unit) {
             }
         }
         Button(onClick = { pickBios.launch(arrayOf("*/*")) }) { Text("Import BIOS file…") }
+        Text("Diagnostics", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+        val report = LibraryStore.lastReport
+        Text(
+            if (report == null) "No library scan yet — pick a games folder first."
+            else "Last library scan: ${report.directoriesVisited} folders visited, " +
+                "${report.filesSeen} files seen, ${report.zipFilesSeen} zip files " +
+                "(${report.zipMembersListed} game members), ${report.gamesFound} games found.",
+            fontSize = 14.sp,
+        )
         Spacer(Modifier.height(8.dp))
         Text(
             "Phase 1 scope: library, play, saves. Onboarding, full BIOS importer, " +
