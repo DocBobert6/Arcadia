@@ -40,7 +40,8 @@ def main():
     aapt2 = os.path.join(bt, "aapt2")
     dexdump = os.path.join(bt, "dexdump")
 
-    xml = run([aapt2, "dump", "xmltree", apk, "AndroidManifest.xml"])
+    # aapt2 37+ requires --file for xmltree.
+    xml = run([aapt2, "dump", "xmltree", "--file", "AndroidManifest.xml", apk])
     names = sorted(set(re.findall(r'android:name\(0x[0-9a-f]+\)\s*=\s*"([^"]+)"', xml)))
     print("manifest android:name entries:", names)
 
