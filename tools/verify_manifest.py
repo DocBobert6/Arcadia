@@ -42,8 +42,37 @@ def main():
 
     # aapt2 37+ requires --file for xmltree.
     xml = run([aapt2, "dump", "xmltree", "--file", "AndroidManifest.xml", apk])
-    names = sorted(set(re.findall(r'android:name\(0x[0-9a-f]+\)\s*=\s*"([^"]+)"', xml)))
-    print("manifest android:name entries:", names)
+    # Parse element-by-element: only android:name attributes on
+    # component elements (application / activity / service / receiver /
+    # provider) are class names. A flat regex would also catch
+    # uses-feature names, intent actions and permission names, which
+    # are not classes. aapt2 prints enum attributes as raw numbers:
+    # screenOrientation landscape = 0, portrait = 1.
+    component_tags = {
+        "application", "activity", "activity-alias",
+        "service", "receiver", "provider",
+    }
+    names = []
+    orientations = {}
+    current_tag = None
+    current_name = None
+    for ln in xml.splitlines():
+        m = re.match(r"\s*E: (\S+)", ln)
+        if m:
+            current_tag = m.group(1)
+            current_name = None
+            continue
+        m = re.search(r'android:name\(0x[0-9a-f]+\)\s*=\s*"([^"]+)"', ln)
+        if m and current_tag in component_tags:
+            current_name = m.group(1)
+            names.append(current_name)
+            continue
+        m = re.search(r"screenOrientation\(0x[0-9a-f]+\)\s*=\s*(\S+)", ln)
+        if m and current_tag in component_tags and current_name:
+            orientations[current_name] = m.group(1).strip('"')
+    names = sorted(set(names))
+    print("manifest component names:", names)
+    print("screenOrientation values:", orientations)
 
     badging = run([aapt2, "dump", "badging", apk])
     package = re.search(r"package: name='([^']+)'", badging)
@@ -58,10 +87,13 @@ def main():
         sys.exit(1)
     print("no INTERNET permission: OK")
 
-    # MainActivity must be landscape-locked.
-    orient_lines = [ln for ln in xml.splitlines() if "screenOrientation" in ln]
-    print("screenOrientation lines:", orient_lines)
-    if not orient_lines or not any("landscape" in ln for ln in orient_lines):
+    # MainActivity must be landscape-locked (enum 0, or the string).
+    main_orient = None
+    for name, value in orientations.items():
+        if name.endswith("MainActivity"):
+            main_orient = value
+    print("MainActivity screenOrientation:", main_orient)
+    if main_orient not in ("0", "landscape"):
         print("FAIL: MainActivity is not landscape-locked")
         sys.exit(1)
 
