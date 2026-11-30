@@ -64,15 +64,33 @@ finalised plan's numbers, now assigned PER CONTROL (not per console).
 
 ### Release
 
-- Lighter tick per control on release, never a second click. (This
-  replaces the old "silence on release" line: release gets a lighter
-  tick, not a click, not silence-as-a-second-event.)
+- Releasing any control fires that control's own lighter release
+  tick (~0.30× its press) — release is never silent and never
+  repeats the press effect. Down and up never feel the same.
+  Silence is reserved for D-pad hold (no repeat rattle), scrolling,
+  fast-forward, and non-control gameplay events.
 
 ## Palette — chosen per control, not per console only
 
-Envelope click, PRIMITIVE_CLICK, PRIMITIVE_TICK, PRIMITIVE_THUD,
-short one-shot vibrate — the full palette, assigned per control as
-above.
+The console sets the character (how heavy that machine's controls
+feel overall); the control sets the effect.
+
+- Envelope Tick (PRIMITIVE_TICK in a shaped envelope — fast attack,
+  fast decay): D-pad direction changes, Mode, button release, menu
+  moves.
+- Envelope Click (PRIMITIVE_CLICK with an envelope — firmer attack
+  than a tick): Start, Pause, secondary action buttons.
+- Snap / Crisp Click (PRIMITIVE_CLICK at higher scale, shorter
+  envelope): Genesis action-button groups — Snap for A/B/C, Crisp
+  for X/Y/Z, so the two rows are tellable blind.
+- Thud (PRIMITIVE_THUD): only as the second half of the Sega CD
+  disc pair, and as a faint tail on Master System Pause — nowhere
+  else in-game.
+- Short one-shot vibrate (timed one-shot, 15–20ms): warnings only
+  (e.g. BIOS missing), and as the fallback on motors with no
+  primitives — never a gameplay press.
+- Composed pairs (two palette effects in sequence): Sega CD disc
+  events (Click + Thud) and save-state saved (double tick).
 
 ## Controls
 
@@ -93,8 +111,9 @@ scope.
 Robert on Pixel 10a, per console AND per control, Light/Medium/Strong,
 2-min play per console. Pass only if all rows pass at Light — now
 including: can each control be told from its neighbours on the same
-pad (A/B/C vs X/Y/Z, 1 vs 2, Start vs Pause vs Mode, disc vs button,
-save vs load vs menu)? A profile/control that cannot be told apart
+pad (A from B from C, the Snap row from the Crisp row, 1 vs 2, Start
+vs Pause vs Mode, disc vs button, save vs load vs menu, press from
+release)? A profile/control that cannot be told apart
 gets retuned (waveform first, amplitude second); failing twice, it is
 merged and the table updated.
 

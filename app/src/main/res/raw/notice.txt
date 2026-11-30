@@ -10,8 +10,9 @@ stay byte-identical to app/src/main/res/raw/notice.txt (CI checks).
 
 - Source: https://github.com/ekeeke/Genesis-Plus-GX
 - Version: v1.7.4, prebuilt by the libretro buildbot (nightly,
-  android arm64-v8a, 2026-11-30). See core/CORE-PIN.md for the
-  pinned SHA-256.
+  android arm64-v8a, 2026-11-30). Bundled binary:
+  genesis_plus_gx_libretro_android.so — see core/CORE-PIN.md for
+  the pinned SHA-256.
 - Licence: custom non-commercial licence — full text in
   core/LICENSE-genesis-plus-gx.txt. Summary of its conditions:
   redistributions may not be sold, nor used in a commercial product
