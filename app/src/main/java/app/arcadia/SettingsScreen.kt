@@ -21,57 +21,49 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
 
 /**
- * Settings, rebuilt in ArcadiaUI (Phase 1.5): full-width striped
- * rows grouped under huge condensed headings, toggles restyled as
- * blue blade switches, left blade rail for navigation.
+ * Settings (Phase 2): one hub page listing every section, each
+ * opening its own full screen — Appearance, Library, BIOS,
+ * Controls, Cores, Backup, About, Diagnostics and Developer,
+ * Help. Every screen reachable, no dead ends, all in ArcadiaUI
+ * with the status-bar insets from the v0.1.2 fold-in kept.
  *
- * Behaviour is unchanged from v0.1.2: About (with the
- * unofficial/trademark line), Licences (the verbatim third-party
- * notices), the minimal Phase 1 BIOS picker, and Diagnostics.
- * The full validated BIOS importer, themes, CRT, haptics and the
- * BlastEm toggle are later phases — nothing new is added here.
+ * The BIOS page and onboarding Step 3 share one importer
+ * ([BiosImporter]); the diagnostics capture from v0.1.6/0.1.7
+ * lives on the Diagnostics page, probe intact.
  */
 @Composable
-fun SettingsScreen(onBack: () -> Unit, onSearch: () -> Unit) {
+fun SettingsScreen(
+    onBack: () -> Unit,
+    onSearch: () -> Unit,
+    onRunSetup: () -> Unit = {},
+) {
     val context = LocalContext.current
-    val biosStore = remember { BiosStore(java.io.File(context.filesDir, "bios")) }
-    var biosFiles by remember { mutableStateOf(biosStore.list()) }
-    var showLicences by remember { mutableStateOf(false) }
-    var biosMessage by remember { mutableStateOf("") }
-    // v0.1.6: diagnostics capture state. Bumped on every capture
-    // action so the status line re-reads DiagnosticsCapture.
-    var diagRefresh by remember { mutableStateOf(0) }
-    var diagMessage by remember { mutableStateOf("") }
-    @Suppress("UNUSED_VARIABLE")
-    val diagTick = diagRefresh
-    val diagStatus = DiagnosticsCapture.statusText()
-    val diagHasReport = DiagnosticsCapture.hasReport(context)
+    val dark = AppSettings.isDark(context)
+    val bg = if (dark) ArcadiaTokens.OledBlack else ArcadiaTokens.ShelfWhite
+    val ink = if (dark) ArcadiaTokens.BoxWhite else ArcadiaTokens.InkNavy
+    var page by remember { mutableStateOf(SettingsPage.MAIN) }
 
-    val pickBios = rememberLauncherForActivityResult(
-        ActivityResultContracts.OpenDocument()
-    ) { uri: Uri? ->
-        if (uri == null) return@rememberLauncherForActivityResult
-        val name = queryDisplayName(context, uri) ?: "bios.bin"
-        val ok = biosStore.import(context.contentResolver, uri, name)
-        biosMessage = if (ok) "Imported $name." else "Import failed."
-        biosFiles = biosStore.list()
-    }
-
-    Row(modifier = Modifier.fillMaxSize().background(ArcadiaTokens.ShelfWhite)) {
+    Row(modifier = Modifier.fillMaxSize().background(bg)) {
         LeftBladeRail(
             current = RailDestination.SETTINGS,
             onNavigate = { dest ->
                 when (dest) {
                     RailDestination.LIBRARY -> onBack()
                     RailDestination.SEARCH -> onSearch()
-                    RailDestination.SETTINGS -> { /* already here */ }
+                    RailDestination.SETTINGS -> { page = SettingsPage.MAIN }
                 }
             },
         )
@@ -86,185 +78,28 @@ fun SettingsScreen(onBack: () -> Unit, onSearch: () -> Unit) {
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            ArcadiaHeadline("Settings", ArcadiaTokens.InkNavy, 34)
-            CheckerStrip()
-            Spacer(Modifier.height(6.dp))
-
-            SettingsHeading("About")
-            StripedRow {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    ArcadiaHeadline("Arcadia 0.1.8", ArcadiaTokens.InkNavy, 20)
-                    ArcadiaBody(
-                        "Arcadia is unofficial and is not affiliated with or endorsed by Sega. " +
-                            "Sega, Genesis, Mega Drive, Master System, Game Gear, Sega CD and " +
-                            "SG-1000 are trademarks of Sega, used here only to name the systems " +
-                            "a user's own games run on. Arcadia ships no games, BIOS files, or keys.",
-                        ArcadiaTokens.InkNavy,
-                    )
-                    ArcadiaBody(
-                        "Core: ${CoreOptions.CORE_NAME} ${CoreOptions.CORE_VERSION} " +
-                            "(${CoreOptions.CORE_PIN}).",
-                        ArcadiaTokens.InkNavy,
-                    )
-                }
+            when (page) {
+                SettingsPage.MAIN -> SettingsHub(ink) { page = it }
+                SettingsPage.APPEARANCE -> SettingsAppearance(ink) { page = SettingsPage.MAIN }
+                SettingsPage.LIBRARY -> SettingsLibrary(ink) { page = SettingsPage.MAIN }
+                SettingsPage.BIOS -> SettingsBios(ink) { page = SettingsPage.MAIN }
+                SettingsPage.CONTROLS -> SettingsControls(ink) { page = SettingsPage.MAIN }
+                SettingsPage.CORES -> SettingsCores(ink) { page = SettingsPage.MAIN }
+                SettingsPage.BACKUP -> SettingsBackup(ink) { page = SettingsPage.MAIN }
+                SettingsPage.ABOUT -> SettingsAbout(ink) { page = SettingsPage.MAIN }
+                SettingsPage.DIAGNOSTICS -> SettingsDiagnostics(ink) { page = SettingsPage.MAIN }
+                SettingsPage.HELP -> SettingsHelp(ink, onRunSetup) { page = SettingsPage.MAIN }
             }
-            StripedRow {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    ArcadiaHeadline("Licences", ArcadiaTokens.InkNavy, 20)
-                    BladeSwitch(checked = showLicences, onToggle = { showLicences = it })
-                }
-            }
-            if (showLicences) {
-                StripedRow {
-                    ArcadiaBody(loadNoticeText(context), ArcadiaTokens.InkNavy, 12)
-                }
-            }
-
-            SettingsHeading("BIOS — Sega CD")
-            StripedRow {
-                ArcadiaBody(
-                    "Sega CD needs a BIOS per region (bios_CD_U.bin, bios_CD_E.bin, " +
-                        "bios_CD_J.bin). Other systems need no BIOS. Pick a file to store " +
-                        "it in Arcadia's private BIOS store. Full validated import with a " +
-                        "per-system status list arrives in Phase 2.",
-                    ArcadiaTokens.InkNavy,
-                )
-            }
-            if (biosMessage.isNotEmpty()) {
-                ArcadiaBody(biosMessage, ArcadiaTokens.SegaBlue)
-            }
-            if (biosFiles.isEmpty()) {
-                StripedRow { ArcadiaBody("No BIOS files stored.", ArcadiaTokens.InkNavy) }
-            } else {
-                for (f in biosFiles) {
-                    StripedRow {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            ArcadiaBody(
-                                "${f.name} — ${f.status} (${f.sizeBytes} bytes)",
-                                ArcadiaTokens.InkNavy,
-                            )
-                            TextBlade("Remove", onClick = {
-                                biosStore.remove(f.name)
-                                biosFiles = biosStore.list()
-                            })
-                        }
-                    }
-                }
-            }
-            BladeButton(
-                "Import BIOS file…",
-                onClick = { pickBios.launch(arrayOf("*/*")) },
-                modifier = Modifier.fillMaxWidth(),
-            )
-
-            SettingsHeading("Diagnostics")
-            StripedRow {
-                val report = LibraryStore.lastReport
-                ArcadiaBody(
-                    if (report == null) "No library scan yet — pick a games folder first."
-                    else "Last library scan: ${report.directoriesVisited} folders visited, " +
-                        "${report.filesSeen} files seen, ${report.zipFilesSeen} zip files " +
-                        "(${report.zipMembersListed} game members), ${report.gamesFound} games found.",
-                    ArcadiaTokens.InkNavy,
-                )
-            }
-            // v0.1.6: in-app diagnostics capture. Start it BEFORE
-            // you tap Play — it records the load line, every frame,
-            // slow-frame warnings and the audio state to a file on
-            // the phone, so a black screen can be diagnosed without
-            // a bug report or a computer. Off unless started here
-            // (or from the game page); it changes nothing in play
-            // except a small capturing indicator.
-            StripedRow {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    ArcadiaHeadline("Diagnostics capture", ArcadiaTokens.InkNavy, 20)
-                    ArcadiaBody(
-                        "Start this before you launch a game. It records the load line " +
-                            "(staged ROM size + SHA-256, core version), every frame, " +
-                            "slow-frame warnings, the AudioTrack state and the quit lines " +
-                            "to a file on the phone.",
-                        ArcadiaTokens.InkNavy,
-                    )
-                    ArcadiaBody("Status: $diagStatus", ArcadiaTokens.SegaBlue)
-                    if (diagHasReport) {
-                        ArcadiaBody(
-                            "Events captured: ${DiagnosticsCapture.eventCount}.",
-                            ArcadiaTokens.InkNavy,
-                        )
-                    }
-                    if (diagMessage.isNotEmpty()) {
-                        ArcadiaBody(diagMessage, ArcadiaTokens.SegaBlue)
-                    }
-                }
-            }
-            if (DiagnosticsCapture.isActive) {
-                BladeButton(
-                    "Stop capture",
-                    onClick = {
-                        DiagnosticsCapture.freeze()
-                        diagMessage = "Capture stopped. Export the report below."
-                        diagRefresh++
-                    },
-                    primary = false,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            } else {
-                BladeButton(
-                    "Start diagnostics capture",
-                    onClick = {
-                        DiagnosticsCapture.startCapture(context)
-                        diagMessage = "Capture armed — now launch a game and it records from t=0."
-                        diagRefresh++
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-            if (diagHasReport) {
-                BladeButton(
-                    "Export report to Downloads",
-                    onClick = {
-                        val name = DiagnosticsCapture.exportReport(context)
-                        diagMessage = if (name != null) {
-                            "Report saved to Downloads/$name."
-                        } else {
-                            "Export failed — nothing to export yet."
-                        }
-                        diagRefresh++
-                    },
-                    primary = false,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                if (DiagnosticsCapture.lastExportUri != null) {
-                    BladeButton(
-                        "Share report",
-                        onClick = { DiagnosticsCapture.shareLastExport(context) },
-                        primary = false,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-            }
-            Spacer(Modifier.height(8.dp))
-            ArcadiaBody(
-                "Phase 1 scope: library, play, saves. Onboarding, full BIOS importer, " +
-                    "box art, themes, per-console overlays, haptics, CRT shaders and " +
-                    "the BlastEm toggle arrive in later phases.",
-                ArcadiaTokens.Slate,
-                12,
-            )
         }
     }
 }
 
+private enum class SettingsPage {
+    MAIN, APPEARANCE, LIBRARY, BIOS, CONTROLS, CORES, BACKUP, ABOUT, DIAGNOSTICS, HELP
+}
+
 @Composable
-private fun SettingsHeading(text: String) {
+private fun SettingsHeading(text: String, ink: Color) {
     Column {
         ArcadiaHeadline(text, ArcadiaTokens.SegaBlue, 26)
         Spacer(Modifier.height(4.dp))
@@ -278,19 +113,527 @@ private fun SettingsHeading(text: String) {
     }
 }
 
-private fun queryDisplayName(context: Context, uri: Uri): String? {
-    return try {
-        context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
-            if (cursor.moveToFirst()) {
-                val idx = cursor.getColumnIndex(
-                    android.provider.OpenableColumns.DISPLAY_NAME
-                )
-                if (idx >= 0) cursor.getString(idx) else null
-            } else null
-        }
-    } catch (_: Exception) {
-        null
+@Composable
+private fun BackBlade(onBack: () -> Unit) {
+    TextBlade("Back to Settings", onClick = onBack)
+}
+
+@Composable
+private fun SettingsHub(ink: Color, onOpen: (SettingsPage) -> Unit) {
+    ArcadiaHeadline("Settings", ink, 34)
+    CheckerStrip()
+    Spacer(Modifier.height(6.dp))
+    StripedRow {
+        ArcadiaHeadline("Arcadia 0.2.0", ink, 20)
     }
+    HubRow("Appearance", "Theme, display, CRT shaders", ink) { onOpen(SettingsPage.APPEARANCE) }
+    HubRow("Library", "Games folder, covers folder, art cache", ink) { onOpen(SettingsPage.LIBRARY) }
+    HubRow("BIOS — Sega CD", "Import BIOS files, per-system status", ink) { onOpen(SettingsPage.BIOS) }
+    HubRow("Controls", "Primary input, overlay, haptics", ink) { onOpen(SettingsPage.CONTROLS) }
+    HubRow("Cores", "Genesis Plus GX info", ink) { onOpen(SettingsPage.CORES) }
+    HubRow("Backup", "What is kept, export settings", ink) { onOpen(SettingsPage.BACKUP) }
+    HubRow("About", "Arcadia 0.2.0, licences, trademark", ink) { onOpen(SettingsPage.ABOUT) }
+    HubRow("Diagnostics", "Library scan, diagnostics capture", ink) { onOpen(SettingsPage.DIAGNOSTICS) }
+    HubRow("Help", "Run setup again", ink) { onOpen(SettingsPage.HELP) }
+}
+
+@Composable
+private fun HubRow(title: String, subtitle: String, ink: Color, onClick: () -> Unit) {
+    StripedRow {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                ArcadiaHeadline(title, ink, 20)
+                ArcadiaBody(subtitle, ArcadiaTokens.Slate, 13)
+            }
+            TextBlade("Open", onClick = onClick)
+        }
+    }
+}
+
+@Composable
+private fun SettingsAppearance(ink: Color, onBack: () -> Unit) {
+    val context = LocalContext.current
+    var theme by remember { mutableStateOf(AppSettings.theme(context)) }
+    var integerScaling by remember { mutableStateOf(AppSettings.integerScaling(context)) }
+
+    SettingsHeading("Appearance", ink)
+    ArcadiaBody("Theme", ink)
+    ChoiceBlade("Light", theme == AppSettings.THEME_LIGHT) {
+        theme = AppSettings.THEME_LIGHT; AppSettings.setTheme(context, theme)
+    }
+    ChoiceBlade("Dark — OLED, true #000000 blacks", theme == AppSettings.THEME_DARK) {
+        theme = AppSettings.THEME_DARK; AppSettings.setTheme(context, theme)
+    }
+    ChoiceBlade("System", theme == AppSettings.THEME_SYSTEM) {
+        theme = AppSettings.THEME_SYSTEM; AppSettings.setTheme(context, theme)
+    }
+    StripedRow {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            ArcadiaBody("Integer scaling", ink)
+            BladeSwitch(checked = integerScaling, onToggle = {
+                integerScaling = it; AppSettings.setIntegerScaling(context, it)
+            })
+        }
+    }
+    StripedRow {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            ArcadiaHeadline("Display — CRT shader", ink, 20)
+            ArcadiaBody(
+                "CRT shaders: Off. They are optional per-console presets to try later — " +
+                    "Phase 3. Sharp integer-scaled pixels are Arcadia's reference image.",
+                ink,
+            )
+        }
+    }
+    Spacer(Modifier.height(8.dp))
+    BackBlade(onBack)
+}
+
+@Composable
+private fun SettingsLibrary(ink: Color, onBack: () -> Unit) {
+    val context = LocalContext.current
+    val artStore = remember { BoxArtStore(context) }
+    var folderUri by remember { mutableStateOf<Uri?>(LibraryStore.savedFolderUri(context)) }
+    var coversUri by remember { mutableStateOf<Uri?>(AppSettings.coversFolderUri(context)) }
+    var coversCount by remember { mutableStateOf<Int?>(null) }
+    var artSource by remember { mutableStateOf(AppSettings.artSource(context)) }
+    var cacheMessage by remember { mutableStateOf("") }
+    var cacheInfo by remember { mutableStateOf(artStore.cacheCount() to artStore.cacheSizeBytes()) }
+    val scope = rememberCoroutineScope()
+
+    fun refreshCovers(uri: Uri?) {
+        if (uri == null) {
+            coversCount = null
+            return
+        }
+        scope.launch {
+            coversCount = withContext(Dispatchers.IO) { BoxArtStore(context).listCovers().size }
+        }
+    }
+
+    val pickFolder = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocumentTree(),
+    ) { uri ->
+        if (uri != null) {
+            LibraryStore.saveFolderUri(context, uri)
+            folderUri = uri
+        }
+    }
+    val pickCovers = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocumentTree(),
+    ) { uri ->
+        if (uri != null) {
+            AppSettings.saveCoversFolderUri(context, uri)
+            coversUri = uri
+            refreshCovers(uri)
+        }
+    }
+
+    SettingsHeading("Library", ink)
+    StripedRow {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            ArcadiaHeadline("Games folder", ink, 20)
+            ArcadiaBody(
+                if (folderUri == null) "No games folder picked yet."
+                else "Games folder picked. Nothing is copied or moved.",
+                ink,
+            )
+            val report = LibraryStore.lastReport
+            if (report != null) {
+                ArcadiaBody(
+                    "Last scan: ${report.gamesFound} games found " +
+                        "(${report.directoriesVisited} folders, ${report.filesSeen} files, " +
+                        "${report.zipFilesSeen} zips).",
+                    ink, 13,
+                )
+            }
+        }
+    }
+    BladeButton(
+        if (folderUri == null) "Choose games folder…" else "Change games folder…",
+        onClick = { pickFolder.launch(null) },
+        modifier = Modifier.fillMaxWidth(),
+    )
+    SettingsHeading("Box art", ink)
+    ArcadiaBody(
+        "Covers come from your own covers folder (PNG / JPG / WEBP), matched by CRC, " +
+            "then file name, then cleaned title. No match → a generated title cover. " +
+            "Online lookup is Phase 3 and is not here.",
+        ink,
+    )
+    ChoiceBlade(
+        "Covers folder + generated covers",
+        artSource == AppSettings.ART_BOTH,
+    ) { artSource = AppSettings.ART_BOTH; AppSettings.setArtSource(context, artSource) }
+    ChoiceBlade(
+        "Covers folder only (generated covers as fallback)",
+        artSource == AppSettings.ART_COVERS,
+    ) { artSource = AppSettings.ART_COVERS; AppSettings.setArtSource(context, artSource) }
+    ChoiceBlade(
+        "Generated title covers only",
+        artSource == AppSettings.ART_GENERATED,
+    ) { artSource = AppSettings.ART_GENERATED; AppSettings.setArtSource(context, artSource) }
+    if (artSource != AppSettings.ART_GENERATED) {
+        BladeButton(
+            if (coversUri == null) "Choose covers folder…" else "Change covers folder…",
+            onClick = { pickCovers.launch(null) },
+            modifier = Modifier.fillMaxWidth(),
+        )
+        if (coversUri != null) {
+            if (coversCount == null) refreshCovers(coversUri)
+            ArcadiaBody(
+                if (coversCount != null) "$coversCount cover image(s) in the covers folder."
+                else "Counting covers…",
+                ink,
+            )
+        }
+    }
+    StripedRow {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            ArcadiaHeadline("Art cache", ink, 20)
+            ArcadiaBody(
+                "Matched covers are copied into Arcadia's cache once (${cacheInfo.first} file(s), " +
+                    "${formatSize(cacheInfo.second)} of ${formatSize(BoxArtStore.MAX_CACHE_BYTES)}), " +
+                    "so removing the covers folder later doesn't strip the library.",
+                ink,
+            )
+            if (cacheMessage.isNotEmpty()) ArcadiaBody(cacheMessage, ArcadiaTokens.SegaBlue)
+        }
+    }
+    BladeButton(
+        "Clear art cache",
+        onClick = {
+            val (count, freed) = artStore.clearCache()
+            cacheInfo = artStore.cacheCount() to artStore.cacheSizeBytes()
+            cacheMessage = "Cleared $count cached cover(s), freed ${formatSize(freed)}. " +
+                "The library is unchanged — covers re-match from the covers folder, " +
+                "or generated covers fill in."
+        },
+        primary = false,
+        modifier = Modifier.fillMaxWidth(),
+    )
+    Spacer(Modifier.height(8.dp))
+    BackBlade(onBack)
+}
+
+@Composable
+private fun SettingsBios(ink: Color, onBack: () -> Unit) {
+    SettingsHeading("BIOS", ink)
+    BiosImporter(ink)
+    Spacer(Modifier.height(8.dp))
+    BackBlade(onBack)
+}
+
+@Composable
+private fun SettingsControls(ink: Color, onBack: () -> Unit) {
+    val context = LocalContext.current
+    var input by remember { mutableStateOf(AppSettings.primaryInput(context)) }
+    var haptics by remember { mutableStateOf(AppSettings.hapticsEnabled(context)) }
+
+    SettingsHeading("Controls", ink)
+    ArcadiaBody("Primary input", ink)
+    ChoiceBlade("Gamepad", input == AppSettings.INPUT_GAMEPAD) {
+        input = AppSettings.INPUT_GAMEPAD; AppSettings.setPrimaryInput(context, input)
+    }
+    ChoiceBlade("Touch overlay", input == AppSettings.INPUT_TOUCH) {
+        input = AppSettings.INPUT_TOUCH; AppSettings.setPrimaryInput(context, input)
+    }
+    ChoiceBlade("Both", input == AppSettings.INPUT_BOTH) {
+        input = AppSettings.INPUT_BOTH; AppSettings.setPrimaryInput(context, input)
+    }
+    StripedRow {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            ArcadiaHeadline("Overlay", ink, 20)
+            ArcadiaBody(
+                "D-pad + the console's action buttons + Start, on the edges of the screen, " +
+                    "never over the centre. Per-console overlays (6-button Genesis pad, " +
+                    "Game Gear layout) arrive in Phase 3.",
+                ink,
+            )
+        }
+    }
+    StripedRow {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                ArcadiaHeadline("Haptics", ink, 20)
+                ArcadiaBody(
+                    "Master toggle. Per-control feel, adjustable per console, " +
+                        "arrives in Phase 3.",
+                    ArcadiaTokens.Slate, 13,
+                )
+            }
+            BladeSwitch(checked = haptics, onToggle = {
+                haptics = it; AppSettings.setHapticsEnabled(context, it)
+            })
+        }
+    }
+    Spacer(Modifier.height(8.dp))
+    BackBlade(onBack)
+}
+
+@Composable
+private fun SettingsCores(ink: Color, onBack: () -> Unit) {
+    SettingsHeading("Cores", ink)
+    StripedRow {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            ArcadiaHeadline("${CoreOptions.CORE_NAME} ${CoreOptions.CORE_VERSION}", ink, 20)
+            ArcadiaBody(
+                "The pinned core this build ships (${CoreOptions.CORE_PIN}). " +
+                    "Arcadia is the frontend; it does not fork or rebrand the core.",
+                ink,
+            )
+        }
+    }
+    StripedRow {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            ArcadiaHeadline("BlastEm", ink, 20)
+            ArcadiaBody(
+                "A second Genesis core, behind an on/off toggle, is Phase 3 — " +
+                    "it is not in this build, and no code here assumes either outcome.",
+                ink,
+            )
+        }
+    }
+    Spacer(Modifier.height(8.dp))
+    BackBlade(onBack)
+}
+
+@Composable
+private fun SettingsBackup(ink: Color, onBack: () -> Unit) {
+    val context = LocalContext.current
+    var exportMessage by remember { mutableStateOf("") }
+    val savesRoot = java.io.File(context.filesDir, "saves")
+    val saveCount = savesRoot.walkTopDown().count { it.isFile }
+    val biosCount = BiosStore(java.io.File(context.filesDir, "bios")).list().size
+
+    val exportSettings = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json"),
+    ) { uri: Uri? ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        try {
+            val json = JSONObject().apply {
+                put("theme", AppSettings.theme(context))
+                put("integerScaling", AppSettings.integerScaling(context))
+                put("hapticsEnabled", AppSettings.hapticsEnabled(context))
+                put("primaryInput", AppSettings.primaryInput(context))
+                put("artSource", AppSettings.artSource(context))
+                put("onboardingDone", AppSettings.onboardingDone(context))
+            }
+            context.contentResolver.openOutputStream(uri)?.use { out ->
+                out.write(json.toString(2).toByteArray())
+            }
+            exportMessage = "Settings exported."
+        } catch (_: Exception) {
+            exportMessage = "Export failed."
+        }
+    }
+
+    SettingsHeading("Backup", ink)
+    StripedRow {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            ArcadiaBody(
+                "Kept on this device, in Arcadia's private storage (and in Android's " +
+                    "automatic app backup): $saveCount save file(s), $biosCount BIOS file(s), " +
+                    "your library folder grant, covers folder, and these settings.",
+                ink,
+            )
+            ArcadiaBody(
+                "Games themselves are never copied — they stay in your games folder.",
+                ink,
+            )
+            if (exportMessage.isNotEmpty()) ArcadiaBody(exportMessage, ArcadiaTokens.SegaBlue)
+        }
+    }
+    BladeButton(
+        "Export settings…",
+        onClick = { exportSettings.launch("arcadia-settings.json") },
+        modifier = Modifier.fillMaxWidth(),
+    )
+    Spacer(Modifier.height(8.dp))
+    BackBlade(onBack)
+}
+
+@Composable
+private fun SettingsAbout(ink: Color, onBack: () -> Unit) {
+    val context = LocalContext.current
+    var showLicences by remember { mutableStateOf(false) }
+
+    SettingsHeading("About", ink)
+    StripedRow {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            ArcadiaHeadline("Arcadia 0.2.0", ink, 20)
+            ArcadiaBody(
+                "Arcadia is unofficial and is not affiliated with or endorsed by Sega. " +
+                    "Sega, Genesis, Mega Drive, Master System, Game Gear, Sega CD and " +
+                    "SG-1000 are trademarks of Sega, used here only to name the systems " +
+                    "a user's own games run on. Arcadia ships no games, BIOS files, or keys.",
+                ink,
+            )
+            ArcadiaBody(
+                "Core: ${CoreOptions.CORE_NAME} ${CoreOptions.CORE_VERSION} " +
+                    "(${CoreOptions.CORE_PIN}).",
+                ink,
+            )
+        }
+    }
+    StripedRow {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            ArcadiaHeadline("Licences", ink, 20)
+            BladeSwitch(checked = showLicences, onToggle = { showLicences = it })
+        }
+    }
+    if (showLicences) {
+        StripedRow {
+            ArcadiaBody(loadNoticeText(context), ink, 12)
+        }
+    }
+    Spacer(Modifier.height(8.dp))
+    BackBlade(onBack)
+}
+
+@Composable
+private fun SettingsDiagnostics(ink: Color, onBack: () -> Unit) {
+    val context = LocalContext.current
+    var diagRefresh by remember { mutableStateOf(0) }
+    var diagMessage by remember { mutableStateOf("") }
+    @Suppress("UNUSED_VARIABLE")
+    val diagTick = diagRefresh
+    val diagStatus = DiagnosticsCapture.statusText()
+    val diagHasReport = DiagnosticsCapture.hasReport(context)
+
+    SettingsHeading("Diagnostics", ink)
+    StripedRow {
+        val report = LibraryStore.lastReport
+        ArcadiaBody(
+            if (report == null) "No library scan yet — pick a games folder first."
+            else "Last library scan: ${report.directoriesVisited} folders visited, " +
+                "${report.filesSeen} files seen, ${report.zipFilesSeen} zip files " +
+                "(${report.zipMembersListed} game members), ${report.gamesFound} games found.",
+            ink,
+        )
+    }
+    // v0.1.6: in-app diagnostics capture. Start it BEFORE
+    // you tap Play — it records the load line, every frame,
+    // slow-frame warnings and the audio state to a file on
+    // the phone, so a black screen can be diagnosed without
+    // a bug report or a computer. Off unless started here
+    // (or from the game page); it changes nothing in play
+    // except a small capturing indicator.
+    StripedRow {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            ArcadiaHeadline("Diagnostics capture", ink, 20)
+            ArcadiaBody(
+                "Start this before you launch a game. It records the load line " +
+                    "(staged ROM size + SHA-256, core version), every frame, " +
+                    "slow-frame warnings, the AudioTrack state and the quit lines " +
+                    "to a file on the phone.",
+                ink,
+            )
+            ArcadiaBody("Status: $diagStatus", ArcadiaTokens.SegaBlue)
+            if (diagHasReport) {
+                ArcadiaBody(
+                    "Events captured: ${DiagnosticsCapture.eventCount}.",
+                    ink,
+                )
+            }
+            if (diagMessage.isNotEmpty()) {
+                ArcadiaBody(diagMessage, ArcadiaTokens.SegaBlue)
+            }
+        }
+    }
+    if (DiagnosticsCapture.isActive) {
+        BladeButton(
+            "Stop capture",
+            onClick = {
+                DiagnosticsCapture.freeze()
+                diagMessage = "Capture stopped. Export the report below."
+                diagRefresh++
+            },
+            primary = false,
+            modifier = Modifier.fillMaxWidth(),
+        )
+    } else {
+        BladeButton(
+            "Start diagnostics capture",
+            onClick = {
+                DiagnosticsCapture.startCapture(context)
+                diagMessage = "Capture armed — now launch a game and it records from t=0."
+                diagRefresh++
+            },
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+    if (diagHasReport) {
+        BladeButton(
+            "Export report to Downloads",
+            onClick = {
+                val name = DiagnosticsCapture.exportReport(context)
+                diagMessage = if (name != null) {
+                    "Report saved to Downloads/$name."
+                } else {
+                    "Export failed — nothing to export yet."
+                }
+                diagRefresh++
+            },
+            primary = false,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        if (DiagnosticsCapture.lastExportUri != null) {
+            BladeButton(
+                "Share report",
+                onClick = { DiagnosticsCapture.shareLastExport(context) },
+                primary = false,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
+    Spacer(Modifier.height(8.dp))
+    BackBlade(onBack)
+}
+
+@Composable
+private fun SettingsHelp(ink: Color, onRunSetup: () -> Unit, onBack: () -> Unit) {
+    SettingsHeading("Help", ink)
+    StripedRow {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            ArcadiaHeadline("Run setup again", ink, 20)
+            ArcadiaBody(
+                "Replays the whole 6-step onboarding — games folder, BIOS, box art, " +
+                    "display, controls — without wiping your library, BIOS, saves, or settings.",
+                ink,
+            )
+        }
+    }
+    BladeButton(
+        "Run setup again",
+        onClick = onRunSetup,
+        modifier = Modifier.fillMaxWidth(),
+    )
+    StripedRow {
+        ArcadiaBody(
+            "Arcadia is free and open source, unofficial, and ships no games or BIOS. " +
+                "You add your own dumps.",
+            ink,
+        )
+    }
+    Spacer(Modifier.height(8.dp))
+    BackBlade(onBack)
 }
 
 /** The verbatim third-party notices, shipped in res/raw/notice.txt. */

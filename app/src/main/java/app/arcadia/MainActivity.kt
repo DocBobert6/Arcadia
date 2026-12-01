@@ -43,6 +43,7 @@ class MainActivity : ComponentActivity() {
 
 private sealed interface Screen {
     data object Boot : Screen
+    data object Onboarding : Screen
     data object Library : Screen
     data class GamePage(val entry: GameEntry) : Screen
     data class Game(val entry: GameEntry) : Screen
@@ -70,7 +71,14 @@ fun ArcadiaApp() {
         label = "ArcadiaScreenWipe",
     ) { s ->
         when (s) {
-            Screen.Boot -> BootScreen(onDone = { screen = Screen.Library })
+            Screen.Boot -> BootScreen(onDone = {
+                screen = if (AppSettings.onboardingDone(context)) {
+                    Screen.Library
+                } else {
+                    Screen.Onboarding
+                }
+            })
+            Screen.Onboarding -> OnboardingScreen(onFinish = { screen = Screen.Library })
             Screen.Library -> LibraryScreen(
                 onOpenGame = { screen = Screen.GamePage(it) },
                 onSettings = { screen = Screen.Settings },
@@ -91,6 +99,10 @@ fun ArcadiaApp() {
             Screen.Settings -> SettingsScreen(
                 onBack = { screen = Screen.Library },
                 onSearch = { searchNonce++; screen = Screen.Library },
+                onRunSetup = {
+                    AppSettings.resetOnboarding(context)
+                    screen = Screen.Onboarding
+                },
             )
         }
     }

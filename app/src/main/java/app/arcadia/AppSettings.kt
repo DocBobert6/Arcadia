@@ -1,0 +1,139 @@
+package app.arcadia
+
+import android.content.Context
+import android.content.Intent
+import android.content.res.Configuration
+import android.net.Uri
+
+/**
+ * Arcadia's own settings (Phase 2). One SharedPreferences file,
+ * plain values, no account, no network. Everything here is set
+ * either in onboarding or in Settings, and re-running onboarding
+ * never wipes anything else.
+ *
+ * Defaults are the plan's: theme follows the system, integer
+ * scaling on, haptics on, primary input both, box art from a
+ * covers folder when one is picked and generated covers otherwise.
+ */
+object AppSettings {
+    private const val PREFS = "arcadia-settings"
+    private const val KEY_THEME = "theme" // light | dark | system
+    private const val KEY_INTEGER_SCALING = "integer-scaling"
+    private const val KEY_HAPTICS = "haptics-enabled"
+    private const val KEY_PRIMARY_INPUT = "primary-input" // gamepad | touch | both
+    private const val KEY_ART_SOURCE = "art-source" // covers | generated | both
+    private const val KEY_COVERS_FOLDER = "covers-folder-uri"
+    private const val KEY_ONBOARDING_STEP = "onboarding-step" // next unfinished step, 0..5; 6 = done
+    private const val KEY_ONBOARDING_DONE = "onboarding-done"
+
+    const val THEME_LIGHT = "light"
+    const val THEME_DARK = "dark"
+    const val THEME_SYSTEM = "system"
+
+    const val INPUT_GAMEPAD = "gamepad"
+    const val INPUT_TOUCH = "touch"
+    const val INPUT_BOTH = "both"
+
+    const val ART_COVERS = "covers"
+    const val ART_GENERATED = "generated"
+    const val ART_BOTH = "both"
+
+    private fun prefs(context: Context) =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    fun theme(context: Context): String =
+        prefs(context).getString(KEY_THEME, THEME_SYSTEM) ?: THEME_SYSTEM
+
+    fun setTheme(context: Context, value: String) {
+        prefs(context).edit().putString(KEY_THEME, value).apply()
+    }
+
+    /** True OLED dark: true #000000 blacks, never a grey wash. */
+    fun isDark(context: Context): Boolean {
+        return when (theme(context)) {
+            THEME_DARK -> true
+            THEME_LIGHT -> false
+            else -> {
+                val night = context.resources.configuration.uiMode and
+                    Configuration.UI_MODE_NIGHT_MASK
+                night == Configuration.UI_MODE_NIGHT_YES
+            }
+        }
+    }
+
+    fun integerScaling(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_INTEGER_SCALING, true)
+
+    fun setIntegerScaling(context: Context, value: Boolean) {
+        prefs(context).edit().putBoolean(KEY_INTEGER_SCALING, value).apply()
+    }
+
+    fun hapticsEnabled(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_HAPTICS, true)
+
+    fun setHapticsEnabled(context: Context, value: Boolean) {
+        prefs(context).edit().putBoolean(KEY_HAPTICS, value).apply()
+    }
+
+    fun primaryInput(context: Context): String =
+        prefs(context).getString(KEY_PRIMARY_INPUT, INPUT_BOTH) ?: INPUT_BOTH
+
+    fun setPrimaryInput(context: Context, value: String) {
+        prefs(context).edit().putString(KEY_PRIMARY_INPUT, value).apply()
+    }
+
+    fun artSource(context: Context): String =
+        prefs(context).getString(KEY_ART_SOURCE, ART_BOTH) ?: ART_BOTH
+
+    fun setArtSource(context: Context, value: String) {
+        prefs(context).edit().putString(KEY_ART_SOURCE, value).apply()
+    }
+
+    fun coversFolderUri(context: Context): Uri? {
+        val raw = prefs(context).getString(KEY_COVERS_FOLDER, null) ?: return null
+        return try { Uri.parse(raw) } catch (_: Exception) { null }
+    }
+
+    fun saveCoversFolderUri(context: Context, uri: Uri) {
+        context.contentResolver.takePersistableUriPermission(
+            uri, Intent.FLAG_GRANT_READ_URI_PERMISSION,
+        )
+        prefs(context).edit().putString(KEY_COVERS_FOLDER, uri.toString()).apply()
+    }
+
+    fun clearCoversFolderUri(context: Context) {
+        prefs(context).edit().remove(KEY_COVERS_FOLDER).apply()
+    }
+
+    /** Next unfinished onboarding step (0..5), or 6 when finished. */
+    fun onboardingStep(context: Context): Int =
+        prefs(context).getInt(KEY_ONBOARDING_STEP, 0).coerceIn(0, 6)
+
+    fun setOnboardingStep(context: Context, step: Int) {
+        prefs(context).edit().putInt(KEY_ONBOARDING_STEP, step.coerceIn(0, 6)).apply()
+    }
+
+    fun onboardingDone(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_ONBOARDING_DONE, false)
+
+    fun setOnboardingDone(context: Context, done: Boolean) {
+        prefs(context).edit().putBoolean(KEY_ONBOARDING_DONE, done).apply()
+        if (done) setOnboardingStep(context, 6)
+    }
+
+    /** Re-run the whole flow without wiping library, BIOS, saves
+     *  or settings — Settings → Help → Run setup again. */
+    fun resetOnboarding(context: Context) {
+        prefs(context).edit()
+            .putBoolean(KEY_ONBOARDING_DONE, false)
+            .putInt(KEY_ONBOARDING_STEP, 0)
+            .apply()
+    }
+
+    /** Mark one step finished and advance the resume point. */
+    fun completeStep(context: Context, step: Int) {
+        val next = (step + 1).coerceIn(0, 6)
+        setOnboardingStep(context, next)
+        if (next >= 6) setOnboardingDone(context, true)
+    }
+}

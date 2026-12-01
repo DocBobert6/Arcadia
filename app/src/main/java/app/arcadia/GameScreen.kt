@@ -75,6 +75,8 @@ fun GameScreen(entry: GameEntry, folderUri: Uri?, onQuit: () -> Unit) {
     // displayed A painted black forever. The same instance goes to
     // both the session and AndroidView; there is no second view.
     val gameView = remember { GameView(context) }
+    // Phase 2: integer scaling is a setting (on by default).
+    gameView.integerScaling = AppSettings.integerScaling(context)
 
     DisposableEffect(entry) {
         val staged = GameStaging.stage(context, entry, folderUri)

@@ -26,16 +26,20 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Bitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * The library, rebuilt in ArcadiaUI (Phase 1.5): a left blade rail,
@@ -55,6 +59,9 @@ fun LibraryScreen(
     searchNonce: Int = 0,
 ) {
     val context = LocalContext.current
+    val dark = AppSettings.isDark(context)
+    val bg = if (dark) ArcadiaTokens.OledBlack else ArcadiaTokens.ShelfWhite
+    val ink = if (dark) ArcadiaTokens.BoxWhite else ArcadiaTokens.InkNavy
     var entries by remember { mutableStateOf<List<GameEntry>>(emptyList()) }
     var folderUri by remember { mutableStateOf<Uri?>(LibraryStore.savedFolderUri(context)) }
     var scanning by remember { mutableStateOf(false) }
@@ -103,7 +110,7 @@ fun LibraryScreen(
         .filter { it.system == effectiveSystem }
         .filter { query.isBlank() || it.title.contains(query, ignoreCase = true) }
 
-    Row(modifier = Modifier.fillMaxSize().background(ArcadiaTokens.ShelfWhite)) {
+    Row(modifier = Modifier.fillMaxSize().background(bg)) {
         LeftBladeRail(
             current = if (searchOpen) RailDestination.SEARCH else RailDestination.LIBRARY,
             onNavigate = { dest ->
@@ -129,7 +136,7 @@ fun LibraryScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                ArcadiaHeadline("ARCADIA", ArcadiaTokens.InkNavy, 30)
+                ArcadiaHeadline("ARCADIA", ink, 30)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (folderUri != null) {
                         TextBlade("Rescan", onClick = { rescan(folderUri) })
@@ -171,20 +178,20 @@ fun LibraryScreen(
                     "Point Arcadia at your games folder. Games are scanned " +
                         "recursively — every subfolder, and games inside .zip " +
                         "files — and grouped by system. Nothing is copied or moved.",
-                    ArcadiaTokens.InkNavy,
+                    ink,
                 )
             } else if (scanning) {
                 ArcadiaHeadline("Scanning…", ArcadiaTokens.SegaBlue, 22)
             } else if (entries.isEmpty()) {
                 ArcadiaBody(
                     "No games found in this folder yet.",
-                    ArcadiaTokens.InkNavy,
+                    ink,
                 )
             } else if (shelfGames.isEmpty()) {
                 ArcadiaBody(
                     "No ${effectiveSystem.label} games on this shelf" +
                         if (query.isNotBlank()) " matching \"$query\"." else ".",
-                    ArcadiaTokens.InkNavy,
+                    ink,
                 )
             } else {
                 // The selected system's shelf: full-bleed horizontal
@@ -195,7 +202,7 @@ fun LibraryScreen(
                     contentPadding = PaddingValues(vertical = 4.dp),
                 ) {
                     items(shelfGames, key = { it.id }) { game ->
-                        CartTile(game, onOpenGame)
+                        ArtCartTile(game, onOpenGame)
                     }
                 }
                 Spacer(Modifier.height(6.dp))
@@ -208,6 +215,32 @@ fun LibraryScreen(
             }
         }
     }
+}
+
+/**
+ * A shelf tile with its cover loaded asynchronously from the
+ * covers folder / cache (Rule 1: the library never waits for
+ * art — the generated cover shows until the real one loads,
+ * and a missing cover never blocks or errors anything).
+ */
+@Composable
+private fun ArtCartTile(game: GameEntry, onLaunch: (GameEntry) -> Unit) {
+    val context = LocalContext.current
+    val artSource = AppSettings.artSource(context)
+    val art by produceState<Bitmap?>(initialValue = null, game.id, artSource) {
+        value = if (artSource == AppSettings.ART_GENERATED) {
+            null
+        } else {
+            withContext(Dispatchers.IO) {
+                try {
+                    BoxArtStore(context).loadBitmap(game)?.first
+                } catch (_: Exception) {
+                    null
+                }
+            }
+        }
+    }
+    CartTile(game, onLaunch, art = art)
 }
 
 @Composable

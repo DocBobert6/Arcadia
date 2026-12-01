@@ -1,9 +1,11 @@
 package app.arcadia
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.provider.Settings
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -28,6 +30,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
@@ -394,16 +398,18 @@ fun CheckerStrip(modifier: Modifier = Modifier) {
 }
 
 /** A full-width striped row: blue edge stripe + content, used by
- *  Settings and by the game page spec strip. */
+ *  Settings and by the game page spec strip. Dark-aware: the
+ *  panel is lifted dark blue in OLED dark mode, white in light. */
 @Composable
 fun StripedRow(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
+    val dark = AppSettings.isDark(LocalContext.current)
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .background(ArcadiaTokens.BoxWhite),
+            .background(if (dark) ArcadiaTokens.DarkPanel2 else ArcadiaTokens.BoxWhite),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
@@ -555,15 +561,17 @@ fun SystemBlade(
 /**
  * A cartridge tile: portrait box on a dark shelf, thick top label
  * stripe, grip ridges under the title, system name as a spine
- * label. Box art is Phase 2 — until then every game gets a
- * generated title cover in the system shelf style (blue blade +
- * condensed italic title), never a blank box.
+ * label. Phase 2: [art] is the matched cover (real portrait box
+ * art, cropped to the tile) when one exists; otherwise the
+ * generated title cover in the system shelf style — never a blank
+ * box, never another game's art.
  */
 @Composable
 fun CartTile(
     game: GameEntry,
     onLaunch: (GameEntry) -> Unit,
     modifier: Modifier = Modifier,
+    art: Bitmap? = null,
 ) {
     val isZipped = game.zipUri != null
     Column(
@@ -601,26 +609,40 @@ fun CartTile(
                 )
             }
         }
-        // Generated title cover: the game title, huge and italic,
-        // over the dark cart face.
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(128.dp)
-                .background(ArcadiaTokens.InkNavy)
-                .padding(10.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            AText(
-                text = game.title.uppercase(),
-                color = ArcadiaTokens.BoxWhite,
-                fontFamily = ArcadiaFonts.headline,
-                fontWeight = FontWeight.Bold,
-                fontStyle = FontStyle.Italic,
-                fontSizeSp = 22,
-                lineHeightSp = 22,
-                textAlign = TextAlign.Center,
+        // Cover: matched box art in its real portrait ratio when
+        // one exists, else the generated title cover.
+        if (art != null) {
+            Image(
+                bitmap = art.asImageBitmap(),
+                contentDescription = "${game.title} box art",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(210.dp)
+                    .background(ArcadiaTokens.InkNavy),
             )
+        } else {
+            // Generated title cover: the game title, huge and italic,
+            // over the dark cart face.
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(128.dp)
+                    .background(ArcadiaTokens.InkNavy)
+                    .padding(10.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                AText(
+                    text = game.title.uppercase(),
+                    color = ArcadiaTokens.BoxWhite,
+                    fontFamily = ArcadiaFonts.headline,
+                    fontWeight = FontWeight.Bold,
+                    fontStyle = FontStyle.Italic,
+                    fontSizeSp = 22,
+                    lineHeightSp = 22,
+                    textAlign = TextAlign.Center,
+                )
+            }
         }
         // Grip ridges under the title.
         Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp)) {

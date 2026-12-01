@@ -12,8 +12,8 @@ android {
         applicationId = "app.arcadia"
         minSdk = 24
         targetSdk = 36
-        versionCode = 7
-        versionName = "0.1.8"
+        versionCode = 8
+        versionName = "0.2.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 

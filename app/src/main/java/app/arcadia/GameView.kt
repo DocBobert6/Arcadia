@@ -30,6 +30,13 @@ class GameView @JvmOverloads constructor(
      *  diagnostics capture with the view's measured size. */
     private var draws = 0
 
+    /**
+     * Integer scaling (Phase 2 setting, on by default): scale =
+     * the largest whole number that fits, pillarboxed. Off =
+     * smooth fractional fit to the frame instead.
+     */
+    var integerScaling: Boolean = true
+
     @Synchronized
     fun setFrame(pixels: IntArray, w: Int, h: Int) {
         if (w <= 0 || h <= 0) return
@@ -59,8 +66,16 @@ class GameView @JvmOverloads constructor(
         if (vw == 0 || vh == 0) return
         var scale = minOf(vw / frameW, vh / frameH)
         if (scale < 1) scale = 1
-        val dw = frameW * scale
-        val dh = frameH * scale
+        val dw: Int
+        val dh: Int
+        if (integerScaling) {
+            dw = frameW * scale
+            dh = frameH * scale
+        } else {
+            val fit = minOf(vw.toFloat() / frameW, vh.toFloat() / frameH)
+            dw = (frameW * fit).toInt()
+            dh = (frameH * fit).toInt()
+        }
         val left = (vw - dw) / 2
         val top = (vh - dh) / 2
         src.set(0, 0, frameW, frameH)

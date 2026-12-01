@@ -1,88 +1,91 @@
-# Arcadia 0.1.8 — Black-screen / no-audio fix (Branch A)
+# Arcadia 0.2.0 — Phase 2: onboarding, BIOS importer, box art, Settings
 
-The v0.1.7 content probe pinned it: 99 new 320x224 frames at
-~60 fps, every probed frame all-zero pixels, every audio batch
-all-zero samples — while the view drew 100 times and the
-AudioTrack played. The emulated machine never booted. This build
-fixes the cause.
+Phase 2 is the full front door: a proper 6-step first-run
+onboarding, the validated BIOS importer (in onboarding and in
+Settings, same code), local-first box art, and the full Settings
+pages — all in ArcadiaUI / Velocity Blue.
 
-## Root cause
+## What is new
 
-The JNI bridge mis-parsed the core's option registrations. A
-libretro v1 option spec reads `"<description>;
-<default>|<alternative>|..."` — the default is the FIRST value
-AFTER the semicolon. The bridge took the text BEFORE the
-semicolon (the human-readable description) as the default, so
-every core option Arcadia did not explicitly override was
-answered with its description label, and the core ran on
-nonsense for ~38 options. Three of them were fatal (verified
-against the Genesis Plus GX v1.7.4 upstream source):
+- **Onboarding (6 steps, landscape).** Welcome (the approved
+  ARCADIA wordmark + the honest line: free and open source,
+  unofficial, no games or BIOS included — you add your own
+  dumps) → Games folder (SAF picker, scan, count per system,
+  skippable) → BIOS import (live status, skippable) → Box art
+  (covers folder / generated / both) → Display & theme (Light /
+  Dark OLED true #000000 / System, CRT shown Off, integer
+  scaling on) → Controls (gamepad / touch / both, haptics on).
+  Finish drops into the library with the first shelf built.
+  Interrupt-safe: closing mid-flow resumes at the first
+  unfinished step. Settings → Help → Run setup again replays
+  the whole flow without wiping library, BIOS, saves, or
+  settings.
+- **BIOS importer, like Poing.** File picker → Arcadia
+  identifies the file by name (bios_CD_U/E/J.bin, bios_MD.bin,
+  bios_SMS.bin, bios_GG.bin, bios_SG.bin), validates it (Sega CD
+  BIOS must be exactly 128 KiB; optional boot BIOS by size
+  range; blank files rejected), copies it into Arcadia's private
+  BIOS store, and marks that system Ready. A wrong or corrupt
+  file is rejected with the reason, never silently accepted. A
+  picked .zip is opened and every recognised BIOS member inside
+  it is imported, the rest ignored. The per-system status list
+  (system, region, file name, size, SHA-256, status) is always
+  visible; re-import replaces, Remove deletes. Launching a Sega
+  CD game with no matching BIOS opens the importer directly
+  instead of failing with an error code. No BIOS files ship and
+  none are downloaded.
+- **Box art, local-first.** The library is fully browsable and
+  playable with zero art; covers fill in asynchronously and a
+  missing cover never blocks a launch. Matching is offline from
+  your own covers folder (PNG / JPG / WEBP) in order: exact CRC
+  → exact file name → cleaned title. No match → a generated
+  title cover in the system's shelf style — no blank boxes, no
+  broken-image icons, no reused art. The match source is shown
+  on the game page, and a wrong match can be fixed per game
+  (Choose image / Remove). Matched art is copied once into a
+  capped 64 MiB cache, so removing the covers folder later
+  doesn't strip the library; Settings → Library → Clear art
+  cache empties it and says what it freed.
+- **Full Settings pages.** Appearance (theme, integer scaling,
+  CRT Off), Library (games folder, covers folder, art source,
+  Clear art cache), BIOS (the importer), Controls (primary
+  input, overlay note, haptics master toggle), Cores (Genesis
+  Plus GX info), Backup (what is kept, export settings),
+  About (licences, trademark line, version), Diagnostics and
+  Developer (scan report, diagnostics capture), Help (Run setup
+  again). Every screen reachable, no dead ends.
 
-- **CPU halt — `genesis_plus_gx_force_dtack`.** The core takes
-  `"enabled"` to mean "force DTACK, never halt on an illegal
-  access". The bridge answered `"System Lock-Ups"`, so
-  force_dtack became 0: any locked or illegal access now halts
-  the 68K permanently. Arcadia also sets
-  `genesis_plus_gx_bios = "enabled"`, which locks the VDP at
-  hard reset until the game writes `"SEGA"` to $A14000 — a
-  loaded gun together. (The missing BIOS file itself is NOT the
-  cause: with no `bios_MD.bin` present the core simply skips
-  the boot ROM and the game boots directly. The BIOS option
-  stays `"enabled"`.)
-- **Silence — `genesis_plus_gx_fm_preamp` /
-  `genesis_plus_gx_psg_preamp`.** The core does `atoi()` on the
-  value; `atoi("FM Preamp Level")` is 0, so every FM sample is
-  multiplied by 0 and the PSG preamp is 0 too. Same fate for
-  CD-DA/PCM volumes, the low-pass range and the EQ bands.
-- **Latent wedge — `genesis_plus_gx_overclock`.**
-  `atoi("CPU Speed")` is 0, so at frame 100
-  `update_overclock()` computes `(100 << 20) / 0`. The v0.1.7
-  probe stopped at frame 99 because the capture was paused
-  there — one frame short of this second bomb.
+## Decisions and divergences from the plan
 
-One more piece of the evidence fits: the probe's 320x224 (not
-the power-on default 256x192) proves the game DID run its VDP
-register init before stalling — the machine got partway through
-boot and then stopped, exactly as a halted CPU would.
-
-## Fix
-
-`bridge/jni/bridge.cpp` now parses the default as the first
-option after the `';'` (new pure-C++ helper
-`bridge/jni/var_parse.h`; a spec with no `';'` stores no
-default, so the core takes its NULL-safe branch, which IS the
-true default). All 44 core options now read their real
-defaults; Arcadia's six explicit overrides are unchanged
-(including `genesis_plus_gx_bios = "enabled"` and the SMS FM
-preservation). The content probes from v0.1.7 stay in the
-build, untouched — they are the proof for this fix.
-
-## Proof
-
-- New host-side discrimination test
-  (`bridge/jni/tests/var_parse_test.cpp`, run in CI): every
-  case fails against the v0.1.7 parsing and passes against the
-  fixed one — including the three fatal options above.
-- CI cannot run the arm64 core (x86_64 runners), so the
-  device proof is still owed: one fresh diagnostics capture on
-  Sonic 2 must now show NON-zero pixel mean/max and NON-zero
-  audio batches. If it does, the fix is proven; if it does
-  not, the probe says so plainly and the investigation
-  re-opens from the new capture.
+- **No known-good BIOS checksum list is shipped.** Sega CD
+  BIOS dumps exist in more than one legitimate revision, so a
+  hard-coded hash would reject real dumps of the user's own
+  hardware. Validation is name + exact size (128 KiB for Sega
+  CD) + blank-content check, and the SHA-256 of every imported
+  file is recorded in the status list.
+- **Dark theme** applies to the library, game page, onboarding
+  and Settings (true #000000 backgrounds); the cartridge tiles
+  and game view were already dark.
+- **Integer scaling** is a real setting now: on (default) the
+  game view uses the largest whole-number scale that fits;
+  off it fits the frame fractionally. The game view already
+  scaled by integers — the setting wires the choice through.
 
 ## Unchanged behaviour
 
-- Same Genesis Plus GX v1.7.4 core (same pin and SHA-256),
-  same staging, same Velocity Blue UI, same v0.1.2 fold-in
-  fixes, same v0.1.6 diagnostics capture and v0.1.7 content
-  probes. Library scan, saves and save states, BIOS store,
-  overlays, pause — all as v0.1.7.
+- Same Genesis Plus GX v1.7.4 core (same pin and SHA-256), same
+  var_parse bridge fix from v0.1.8 (device-proven: Sonic 2
+  plays), same staging, same v0.1.2 fold-in fixes, same v0.1.6
+  diagnostics capture and v0.1.7 content probes. Library scan,
+  saves and save states, overlays, pause — all as v0.1.8.
 
 ## Not in this release
 
-Onboarding, full BIOS importer, box art, themes, per-console
-overlays, haptics, CRT shaders, BlastEm toggle, UI polish
-beyond this fix. Saturn, Dreamcast and 32X are out.
+CRT presets, BlastEm toggle, per-control haptics feel, audio
+filter / DSP work, stable release keystore — all later phases.
+No online box-art lookup. No Saturn / Dreamcast / 32X, no
+portrait mode, no shipped or downloaded games or BIOS, no
+accounts, no ads, no INTERNET permission.
 
 ## Notes
 
@@ -90,8 +93,9 @@ beyond this fix. Saturn, Dreamcast and 32X are out.
   own non-commercial licence; Barlow under OFL-1.1). Unofficial —
   not affiliated with or endorsed by Sega.
 - How to verify it: uninstall the old build first (fresh CI
-  debug cert), start a diagnostics capture BEFORE tapping
-  Play, play Sonic 2 until the picture shows, pause, "Stop &
-  export report". The report header should now read non-zero
-  Pixel stats and non-zero Audio batches — and, more plainly,
-  the game should be visible and audible.
+  debug cert), then walk the fresh-install onboarding step by
+  step, import a BIOS in onboarding and in Settings, launch a
+  Sega CD game with no BIOS and check the importer opens,
+  point a covers folder at the library and check covers fill in
+  (and generated covers where there is no match), and open each
+  Settings page.
