@@ -2,6 +2,9 @@ package app.arcadia
 
 import android.graphics.Bitmap
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -114,6 +117,133 @@ class LayoutFitTest {
             }
         }
         composeRule.waitForIdle()
+    }
+
+    // ---- TEMPORARY diagnostics (v0.2.3 baseline only) ----
+    // The baseline run passed the onboarding/pause fit tests
+    // on the OLD layout, which contradicts the device
+    // screenshots — so the measurement method itself is on
+    // trial here. These tests are removed in the fix commit
+    // once the method is proven; the numbers they report go
+    // into VERIFY-0.2.3.md either way.
+
+    @Test
+    fun diagnosticBoundsAreNotClipped() {
+        // Control experiment: a marker laid out 400dp down
+        // inside the 371dp device box must MEASURE at ~413dp
+        // bottom. If semantics bounds were clipped to the root,
+        // it would measure 371dp — and every fit assertion in
+        // this file would be vacuous.
+        deviceBox {
+            Column {
+                Spacer(Modifier.height(400.dp))
+                ArcadiaBody("MARKER", ArcadiaTokens.BoxWhite, 13)
+            }
+        }
+        val bottom = maxBottomDp("MARKER")
+        assertTrue(
+            "DIAGNOSTIC bounds clipped: MARKER bottom measured " +
+                "${"%.1f".format(bottom)}dp, expected ~413dp",
+            bottom > 400f,
+        )
+    }
+
+    @Test
+    fun diagnosticStep3Bottoms() {
+        deviceBox { OnboardingScreen(onFinish = {}, startStep = 2) }
+        val headline = maxBottomDp("BIOS IMPORT")
+        val import = maxBottomDp("IMPORT BIOS FILE…")
+        val cont = maxBottomDp("CONTINUE")
+        assertTrue(
+            "DIAGNOSTIC step3 headline=${"%.1f".format(headline)}dp " +
+                "import=${"%.1f".format(import)}dp " +
+                "continue=${"%.1f".format(cont)}dp (budget 371dp)",
+            false,
+        )
+    }
+
+    @Test
+    fun diagnosticStep5Bottoms() {
+        deviceBox { OnboardingScreen(onFinish = {}, startStep = 4) }
+        val headline = maxBottomDp("DISPLAY & THEME")
+        val scaling = maxBottomDp("Integer scaling")
+        val cont = maxBottomDp("CONTINUE")
+        assertTrue(
+            "DIAGNOSTIC step5 headline=${"%.1f".format(headline)}dp " +
+                "scaling=${"%.1f".format(scaling)}dp " +
+                "continue=${"%.1f".format(cont)}dp (budget 371dp)",
+            false,
+        )
+    }
+
+    @Test
+    fun diagnosticPauseBottoms() {
+        val entry = GameEntry(
+            id = "1",
+            fileName = "Sonic The Hedgehog 2.md",
+            title = "Sonic The Hedgehog 2",
+            system = GameSystem.GENESIS,
+            sizeBytes = 1024 * 1024,
+            uri = "content://test/sonic.md",
+        )
+        val context: android.content.Context =
+            androidx.test.core.app.ApplicationProvider.getApplicationContext()
+        DiagnosticsCapture.reset()
+        try {
+            DiagnosticsCapture.liveFile(context).delete()
+        } catch (_: Exception) {
+        }
+        deviceBox {
+            PauseBlade(
+                entry = entry,
+                session = null,
+                status = "",
+                onStatus = {},
+                onResume = {},
+                onQuit = {},
+            )
+        }
+        val resume = maxBottomDp("RESUME")
+        val load = maxBottomDp("LOAD STATE")
+        val quit = maxBottomDp("QUIT TO LIBRARY")
+        DiagnosticsCapture.reset()
+        assertTrue(
+            "DIAGNOSTIC pause resume=${"%.1f".format(resume)}dp " +
+                "load=${"%.1f".format(load)}dp " +
+                "quit=${"%.1f".format(quit)}dp (budget 371dp)",
+            false,
+        )
+    }
+
+    @Test
+    fun diagnosticTileDecomposition() {
+        // TEMPORARY: decompose the old tile's measured height
+        // (329dp with art, 247dp generated — both ~43dp taller
+        // than the component model) so the fixed tile's budget
+        // is set from measured parts, not arithmetic.
+        val art = Bitmap.createBitmap(300, 400, Bitmap.Config.ARGB_8888)
+        deviceBox {
+            CartTile(
+                game = sonicEntry(),
+                onLaunch = {},
+                modifier = Modifier.testTag("cart-tile"),
+                art = art,
+            )
+        }
+        val tile = composeRule.onNodeWithTag("cart-tile").fetchSemanticsNode()
+        val artNode = composeRule
+            .onNodeWithContentDescription("Sonic The Hedgehog 2 box art")
+            .fetchSemanticsNode()
+        val label = maxBottomDp("GENESIS / MEGA DRIVE")
+        val title = maxBottomDp("SONIC THE HEDGEHOG 2")
+        assertTrue(
+            "DIAGNOSTIC tile height=${"%.1f".format(pxToDp(tile.boundsInRoot.height))}dp " +
+                "artHeight=${"%.1f".format(pxToDp(artNode.boundsInRoot.height))}dp " +
+                "artTop=${"%.1f".format(pxToDp(artNode.boundsInRoot.top))}dp " +
+                "labelBottom=${"%.1f".format(label)}dp " +
+                "titleBottom=${"%.1f".format(title)}dp",
+            false,
+        )
     }
 
     @Test
