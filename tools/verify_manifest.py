@@ -8,8 +8,8 @@ the APK's dex files (dexdump). Also checks:
   - package is app.arcadia
   - MainActivity is landscape-locked
   - INTERNET is declared (v0.2.2: box-art fetch only) and NO other
-    permission is declared — the permission set is exactly
-    {android.permission.INTERNET}
+    declared permission appears — the only other entry is the
+    build-added DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION
 
 Usage: python3 tools/verify_manifest.py <apk>
 Exits non-zero on any failure. This is the Rosie S4 lesson: a
@@ -167,17 +167,25 @@ def main():
 
     # v0.2.2: INTERNET is declared for one thing only — box-art
     # fetch from libretro-thumbnails — and no other permission
-    # may appear. The permission set must be exactly {INTERNET}.
+    # may appear. The one exception is
+    # app.arcadia.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION, which
+    # the build itself adds to every merged manifest (dynamic
+    # broadcast receivers); it is not a declared permission and
+    # grants nothing to the app.
     perms_out = run([aapt2, "dump", "permissions", apk])
     declared = set(re.findall(r"uses-permission: name='([^']+)'", perms_out))
     print("declared permissions:", sorted(declared))
-    if declared != {"android.permission.INTERNET"}:
+    allowed = {
+        "android.permission.INTERNET",
+        "app.arcadia.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION",
+    }
+    if declared != allowed:
         print(
-            "FAIL: expected exactly {android.permission.INTERNET}, "
-            f"found {sorted(declared)}"
+            "FAIL: expected exactly "
+            f"{sorted(allowed)}, found {sorted(declared)}"
         )
         sys.exit(1)
-    print("permissions OK: INTERNET only")
+    print("permissions OK: INTERNET only (plus the build-added dynamic-receiver permission)")
 
     # MainActivity must be landscape-locked (enum 0, or the string).
     main_orient = None
