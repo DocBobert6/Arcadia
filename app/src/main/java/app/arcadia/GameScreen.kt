@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -36,6 +37,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import kotlinx.coroutines.delay
 
 /**
  * In-game screen, rebuilt in ArcadiaUI (Phase 1.5): the game view
@@ -56,6 +58,15 @@ fun GameScreen(entry: GameEntry, folderUri: Uri?, onQuit: () -> Unit) {
     var error by remember { mutableStateOf<String?>(null) }
     var paused by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("") }
+    // v0.1.6: the "capturing" indicator. Polled, not driven by
+    // the session — the render loop must not do UI work per frame.
+    var capturing by remember { mutableStateOf(DiagnosticsCapture.isCapturing) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            capturing = DiagnosticsCapture.isCapturing
+            delay(500)
+        }
+    }
 
     // ONE shared GameView, created exactly once (v0.1.2 diagnosis):
     // the old code created view B in the effect for the session
@@ -121,6 +132,26 @@ fun GameScreen(entry: GameEntry, folderUri: Uri?, onQuit: () -> Unit) {
                 entry = entry,
                 onMask = { mask -> session?.inputMask = mask },
             )
+        }
+        // v0.1.6: the only overlay during play while a capture
+        // runs — a small blade at the top edge, never over the
+        // centre of the game.
+        if (capturing && error == null) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .statusBarsPadding()
+                    .padding(top = 8.dp)
+                    .clip(ArcadiaBladeShape)
+                    .background(ArcadiaTokens.DeepBlue)
+                    .padding(horizontal = 14.dp, vertical = 6.dp),
+            ) {
+                ArcadiaBody(
+                    "● CAPTURING DIAGNOSTICS",
+                    ArcadiaTokens.BoxWhite,
+                    12,
+                )
+            }
         }
         if (paused) {
             // Dimmed game behind the blade.
@@ -289,6 +320,26 @@ fun PauseBlade(
             }
             Spacer(Modifier.height(8.dp))
             BladeButton("Resume", onClick = onResume, modifier = Modifier.fillMaxWidth())
+            // v0.1.6: stop the capture and export the report from
+            // the pause menu — the file lands in Downloads and the
+            // share sheet opens, no bug report or computer needed.
+            if (DiagnosticsCapture.isActive || DiagnosticsCapture.hasReport(context)) {
+                BladeButton(
+                    "Stop & export report",
+                    onClick = {
+                        DiagnosticsCapture.freeze()
+                        val name = DiagnosticsCapture.exportReport(context)
+                        if (name != null) {
+                            onStatus("Report saved to Downloads/$name.")
+                            DiagnosticsCapture.shareLastExport(context)
+                        } else {
+                            onStatus("Nothing to export yet.")
+                        }
+                    },
+                    primary = false,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
             BladeButton(
                 "Save state",
                 onClick = {

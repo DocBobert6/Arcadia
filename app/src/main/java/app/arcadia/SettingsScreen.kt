@@ -45,6 +45,14 @@ fun SettingsScreen(onBack: () -> Unit, onSearch: () -> Unit) {
     var biosFiles by remember { mutableStateOf(biosStore.list()) }
     var showLicences by remember { mutableStateOf(false) }
     var biosMessage by remember { mutableStateOf("") }
+    // v0.1.6: diagnostics capture state. Bumped on every capture
+    // action so the status line re-reads DiagnosticsCapture.
+    var diagRefresh by remember { mutableStateOf(0) }
+    var diagMessage by remember { mutableStateOf("") }
+    @Suppress("UNUSED_VARIABLE")
+    val diagTick = diagRefresh
+    val diagStatus = DiagnosticsCapture.statusText()
+    val diagHasReport = DiagnosticsCapture.hasReport(context)
 
     val pickBios = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
@@ -85,7 +93,7 @@ fun SettingsScreen(onBack: () -> Unit, onSearch: () -> Unit) {
             SettingsHeading("About")
             StripedRow {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    ArcadiaHeadline("Arcadia 0.1.5", ArcadiaTokens.InkNavy, 20)
+                    ArcadiaHeadline("Arcadia 0.1.6", ArcadiaTokens.InkNavy, 20)
                     ArcadiaBody(
                         "Arcadia is unofficial and is not affiliated with or endorsed by Sega. " +
                             "Sega, Genesis, Mega Drive, Master System, Game Gear, Sega CD and " +
@@ -167,6 +175,81 @@ fun SettingsScreen(onBack: () -> Unit, onSearch: () -> Unit) {
                         "(${report.zipMembersListed} game members), ${report.gamesFound} games found.",
                     ArcadiaTokens.InkNavy,
                 )
+            }
+            // v0.1.6: in-app diagnostics capture. Start it BEFORE
+            // you tap Play — it records the load line, every frame,
+            // slow-frame warnings and the audio state to a file on
+            // the phone, so a black screen can be diagnosed without
+            // a bug report or a computer. Off unless started here
+            // (or from the game page); it changes nothing in play
+            // except a small capturing indicator.
+            StripedRow {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    ArcadiaHeadline("Diagnostics capture", ArcadiaTokens.InkNavy, 20)
+                    ArcadiaBody(
+                        "Start this before you launch a game. It records the load line " +
+                            "(staged ROM size + SHA-256, core version), every frame, " +
+                            "slow-frame warnings, the AudioTrack state and the quit lines " +
+                            "to a file on the phone.",
+                        ArcadiaTokens.InkNavy,
+                    )
+                    ArcadiaBody("Status: $diagStatus", ArcadiaTokens.SegaBlue)
+                    if (diagHasReport) {
+                        ArcadiaBody(
+                            "Events captured: ${DiagnosticsCapture.eventCount}.",
+                            ArcadiaTokens.InkNavy,
+                        )
+                    }
+                    if (diagMessage.isNotEmpty()) {
+                        ArcadiaBody(diagMessage, ArcadiaTokens.SegaBlue)
+                    }
+                }
+            }
+            if (DiagnosticsCapture.isActive) {
+                BladeButton(
+                    "Stop capture",
+                    onClick = {
+                        DiagnosticsCapture.freeze()
+                        diagMessage = "Capture stopped. Export the report below."
+                        diagRefresh++
+                    },
+                    primary = false,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            } else {
+                BladeButton(
+                    "Start diagnostics capture",
+                    onClick = {
+                        DiagnosticsCapture.startCapture(context)
+                        diagMessage = "Capture armed — now launch a game and it records from t=0."
+                        diagRefresh++
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            if (diagHasReport) {
+                BladeButton(
+                    "Export report to Downloads",
+                    onClick = {
+                        val name = DiagnosticsCapture.exportReport(context)
+                        diagMessage = if (name != null) {
+                            "Report saved to Downloads/$name."
+                        } else {
+                            "Export failed — nothing to export yet."
+                        }
+                        diagRefresh++
+                    },
+                    primary = false,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (DiagnosticsCapture.lastExportUri != null) {
+                    BladeButton(
+                        "Share report",
+                        onClick = { DiagnosticsCapture.shareLastExport(context) },
+                        primary = false,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
             }
             Spacer(Modifier.height(8.dp))
             ArcadiaBody(

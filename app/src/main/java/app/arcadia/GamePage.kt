@@ -14,9 +14,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 
 /**
@@ -38,6 +43,10 @@ fun GamePage(
     onSearch: () -> Unit,
 ) {
     val isZipped = entry.zipUri != null
+    val context = LocalContext.current
+    // v0.1.6: diagnostics capture is armed here, right before Play
+    // — the flow Robert asked for: start the capture, then launch.
+    var diagActive by remember { mutableStateOf(DiagnosticsCapture.isActive) }
     Row(modifier = Modifier.fillMaxSize().background(ArcadiaTokens.ShelfWhite)) {
         LeftBladeRail(
             current = RailDestination.LIBRARY,
@@ -125,6 +134,40 @@ fun GamePage(
                     modifier = Modifier.weight(1f),
                 )
                 TextBlade("Back to shelf", onClick = onBack)
+            }
+            Spacer(Modifier.height(10.dp))
+            // v0.1.6 diagnostics: arm the capture BEFORE tapping
+            // Play, so the load line and every frame from t=0 are
+            // recorded to the phone. Export from the pause menu or
+            // Settings → Diagnostics afterwards.
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                if (diagActive) {
+                    ArcadiaBody(
+                        "● Diagnostics capturing — tap Play, then export " +
+                            "from the pause menu or Settings.",
+                        ArcadiaTokens.GenesisRed,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextBlade(
+                        "Stop capture",
+                        onClick = {
+                            DiagnosticsCapture.cancel()
+                            diagActive = false
+                        },
+                    )
+                } else {
+                    TextBlade(
+                        "Start diagnostics capture",
+                        onClick = {
+                            DiagnosticsCapture.startCapture(context)
+                            diagActive = true
+                        },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
             }
         }
     }

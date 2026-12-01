@@ -5,7 +5,6 @@ import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
 import android.os.SystemClock
-import android.util.Log
 import java.io.File
 import java.security.MessageDigest
 
@@ -45,7 +44,6 @@ class GameSession(
     private var frameCount = 0
 
     companion object {
-        private const val TAG = "ArcadiaSession"
         /** Generous render-thread join budget on quit: a frame is
          *  ~16 ms, so 2 s is far past any legitimate frame. */
         private const val RENDER_JOIN_TIMEOUT_MS = 2000L
@@ -56,26 +54,36 @@ class GameSession(
 
     fun start(): Boolean {
         if (!Bridge.ensureLoaded()) {
+            DiagnosticsCapture.logE("load failed: bridge ${Bridge.loadError()}")
+            DiagnosticsCapture.endSession(0, false)
             onError("Could not load the native bridge: ${Bridge.loadError()}")
             return false
         }
         val biosDir = File(context.filesDir, "bios")
         if (!biosDir.exists()) biosDir.mkdirs()
         if (!Bridge.nativeInit(biosDir.absolutePath, context.applicationInfo.nativeLibraryDir)) {
+            DiagnosticsCapture.logE("load failed: core init ${Bridge.nativeLastError()}")
+            DiagnosticsCapture.endSession(0, false)
             onError("Core failed to start: ${Bridge.nativeLastError()}")
             return false
         }
         for ((key, value) in CoreOptions.DEFAULTS) Bridge.nativeSetOption(key, value)
         // Wedge instrumentation (v0.1.2 diagnosis): the staged
         // ROM's size + SHA-256 at load, so a wedge can be tied to
-        // the exact file the core was running.
-        Log.i(
-            TAG,
+        // the exact file the core was running. v0.1.6: the same
+        // line goes through DiagnosticsCapture, so an armed capture
+        // records it from t=0 in the app's own sink (logcat and
+        // capture carry the same lines — no second logging path).
+        val stagedSha = sha256Hex(stagedFile)
+        DiagnosticsCapture.beginSession(entry, stagedFile, stagedSha)
+        DiagnosticsCapture.logI(
             "load ${entry.title} [${entry.system}] " +
                 "staged=${stagedFile.absolutePath} " +
-                "size=${stagedFile.length()} sha256=${sha256Hex(stagedFile)}",
+                "size=${stagedFile.length()} sha256=$stagedSha",
         )
         if (!Bridge.nativeLoadGame(stagedFile.absolutePath)) {
+            DiagnosticsCapture.logE("load failed: ${entry.fileName} ${Bridge.nativeLastError()}")
+            DiagnosticsCapture.endSession(0, false)
             onError("Could not load ${entry.fileName}: ${Bridge.nativeLastError()}")
             Bridge.nativeDeinit()
             return false
@@ -108,19 +116,18 @@ class GameSession(
                 // same wedge, not an audio bug — no separate audio
                 // fix is needed.
                 frameCount++
+                DiagnosticsCapture.noteFrame(frameCount)
                 val packed = Bridge.nativeGetFrame(pixels)
                 if (packed != 0) {
                     val w = packed ushr 16
                     val h = packed and 0xFFFF
                     view.setFrame(pixels, w, h)
-                    Log.d(
-                        TAG,
+                    DiagnosticsCapture.logD(
                         "frame=$frameCount retro_run returned " +
                             "t=${SystemClock.elapsedRealtime()} new-frame ${w}x$h",
                     )
                 } else {
-                    Log.d(
-                        TAG,
+                    DiagnosticsCapture.logD(
                         "frame=$frameCount retro_run returned " +
                             "t=${SystemClock.elapsedRealtime()} no-new-frame",
                     )
@@ -128,7 +135,7 @@ class GameSession(
             }
             val elapsedMs = (System.nanoTime() - t0) / 1_000_000.0
             if (elapsedMs > SLOW_FRAME_MS) {
-                Log.w(TAG, "frame=$frameCount slow: ${"%.1f".format(elapsedMs)}ms")
+                DiagnosticsCapture.logW("frame=$frameCount slow: ${"%.1f".format(elapsedMs)}ms")
             }
             val sleepMs = (frameMs - elapsedMs).toLong()
             if (sleepMs > 0) {
@@ -139,10 +146,12 @@ class GameSession(
                 }
             }
         }
-        Log.i(TAG, "render loop exited after $frameCount frames")
+        DiagnosticsCapture.logI("render loop exited after $frameCount frames")
     }
 
     private fun startAudio() {
+        var created = false
+        var started = false
         try {
             audioTrack = AudioTrack.Builder()
                 .setAudioAttributes(
@@ -163,10 +172,16 @@ class GameSession(
                     AudioFormat.ENCODING_PCM_16BIT) * 4)
                 .setTransferMode(AudioTrack.MODE_STREAM)
                 .build()
+            created = audioTrack != null
             audioTrack?.play()
+            started = created
         } catch (_: Exception) {
             audioTrack = null
         }
+        // v0.1.6: AudioTrack state goes into the capture (and
+        // logcat) so a silent session can be told apart from a
+        // never-started track.
+        DiagnosticsCapture.noteAudio(created, started, sampleRate, "stereo")
         audioThread = Thread({
             while (running) {
                 val track = audioTrack
@@ -180,6 +195,7 @@ class GameSession(
                 }
                 val n = try { Bridge.nativeReadAudio(audioBuf, audioBuf.size) } catch (_: Throwable) { 0 }
                 if (n > 0) {
+                    DiagnosticsCapture.noteAudioSamples(n)
                     try { track.write(audioBuf, 0, n) } catch (_: Exception) { /* audio is best-effort */ }
                 } else {
                     try { Thread.sleep(5) } catch (_: InterruptedException) { break }
@@ -242,7 +258,7 @@ class GameSession(
     fun hasState(): Boolean = SaveStore.exists(savesRoot(), entry.id, SaveStore.STATE_FILE)
 
     fun stop() {
-        Log.i(TAG, "stop ${entry.title}: shutting down")
+        DiagnosticsCapture.logI("stop ${entry.title}: shutting down")
         running = false
         // v0.1.2 diagnosis: stop() joined the render thread with
         // a 500 ms timeout, timed out because retro_run() was
@@ -263,13 +279,13 @@ class GameSession(
         try { audioTrack?.release() } catch (_: Exception) { }
         audioTrack = null
         if (renderAlive) {
-            Log.e(
-                TAG,
+            DiagnosticsCapture.logE(
                 "stop ${entry.title}: render thread still alive after " +
                     "${RENDER_JOIN_TIMEOUT_MS}ms (retro_run wedged?) — " +
                     "LEAKING the core instead of dlclosing it; " +
                     "no persist/unload/deinit",
             )
+            DiagnosticsCapture.endSession(frameCount, true)
             return
         }
         try {
@@ -279,7 +295,8 @@ class GameSession(
         } catch (_: Throwable) {
             /* ignore on shutdown */
         }
-        Log.i(TAG, "stop ${entry.title}: core deinitialised after $frameCount frames")
+        DiagnosticsCapture.logI("stop ${entry.title}: core deinitialised after $frameCount frames")
+        DiagnosticsCapture.endSession(frameCount, false)
     }
 
     /** SHA-256 of a staged ROM file, for the wedge log. */
