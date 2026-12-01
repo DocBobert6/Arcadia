@@ -3,6 +3,7 @@ package app.arcadia
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertExists
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -25,6 +26,13 @@ import org.robolectric.annotation.Config
  * code + mockup audit recorded in docs/UI-AUDIT.md: Robolectric
  * cannot render faithful device screenshots in CI, so no
  * screenshot is fabricated here.
+ *
+ * Visibility assertions use assertExists, not assertIsDisplayed:
+ * Robolectric's test window is smaller than a landscape phone
+ * frame, so shelf blades, the PLAY blade and below-fold settings
+ * rows can sit outside the viewport while still rendering —
+ * existence in the semantics tree is the check. The pause blade
+ * is full-height and always in view, so it keeps assertIsDisplayed.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
@@ -89,14 +97,14 @@ class ArcadiaUiTest {
         }
         // "ARCADIA" appears twice: the header headline and the rail.
         composeRule.onAllNodesWithText("ARCADIA").assertCountEquals(2)
-        composeRule.onNodeWithText("SG-1000").assertIsDisplayed()
-        composeRule.onNodeWithText("MASTER SYSTEM").assertIsDisplayed()
-        composeRule.onNodeWithText("GAME GEAR").assertIsDisplayed()
-        composeRule.onNodeWithText("GENESIS / MEGA DRIVE").assertIsDisplayed()
-        composeRule.onNodeWithText("SEGA CD").assertIsDisplayed()
-        composeRule.onNodeWithText("LIBRARY").assertIsDisplayed()
-        composeRule.onNodeWithText("SEARCH").assertIsDisplayed()
-        composeRule.onNodeWithText("SETTINGS").assertIsDisplayed()
+        composeRule.onNodeWithText("SG-1000").assertExists()
+        composeRule.onNodeWithText("MASTER SYSTEM").assertExists()
+        composeRule.onNodeWithText("GAME GEAR").assertExists()
+        composeRule.onNodeWithText("GENESIS / MEGA DRIVE").assertExists()
+        composeRule.onNodeWithText("SEGA CD").assertExists()
+        composeRule.onNodeWithText("LIBRARY").assertExists()
+        composeRule.onNodeWithText("SEARCH").assertExists()
+        composeRule.onNodeWithText("SETTINGS").assertExists()
     }
 
     @Test
@@ -122,9 +130,9 @@ class ArcadiaUiTest {
         // The spec-strip core value is NOT uppercased (it is a fact,
         // not a headline), so it reads "Genesis Plus GX".
         composeRule.onAllNodesWithText("SONIC THE HEDGEHOG 2").assertCountEquals(2)
-        composeRule.onNodeWithText("PLAY").assertIsDisplayed()
-        composeRule.onNodeWithText("BACK TO SHELF").assertIsDisplayed()
-        composeRule.onNodeWithText("Genesis Plus GX").assertIsDisplayed()
+        composeRule.onNodeWithText("PLAY").assertExists()
+        composeRule.onNodeWithText("BACK TO SHELF").assertExists()
+        composeRule.onNodeWithText("Genesis Plus GX").assertExists()
     }
 
     @Test
@@ -134,10 +142,10 @@ class ArcadiaUiTest {
         }
         // "SETTINGS" appears twice: the page heading and the rail.
         composeRule.onAllNodesWithText("SETTINGS").assertCountEquals(2)
-        composeRule.onNodeWithText("ABOUT").assertIsDisplayed()
-        composeRule.onNodeWithText("ARCADIA 0.1.5").assertIsDisplayed()
-        composeRule.onNodeWithText("BIOS — SEGA CD").assertIsDisplayed()
-        composeRule.onNodeWithText("DIAGNOSTICS").assertIsDisplayed()
+        composeRule.onNodeWithText("ABOUT").assertExists()
+        composeRule.onNodeWithText("ARCADIA 0.1.5").assertExists()
+        composeRule.onNodeWithText("BIOS — SEGA CD").assertExists()
+        composeRule.onNodeWithText("DIAGNOSTICS").assertExists()
     }
 
     @Test
