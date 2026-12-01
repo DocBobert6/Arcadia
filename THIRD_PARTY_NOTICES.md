@@ -32,3 +32,13 @@ stay byte-identical to app/src/main/res/raw/notice.txt (CI checks).
 BlastEm (GPL-3.0-or-later) is the Phase 3 Genesis accuracy option,
 behind an On/Off toggle. It is not bundled in Phase 0/1. See
 docs/BLASTEM.md.
+
+## Barlow / Barlow Condensed — bundled fonts (OFL-1.1)
+
+Barlow and Barlow Condensed, copyright 2017 The Barlow Project
+Authors (https://github.com/jpt/barlow), licensed under the SIL
+Open Font License, Version 1.1. Bundled files in
+app/src/main/res/font/ (barlow_regular, barlow_condensed_regular,
+barlow_condensed_bold, barlow_condensed_bold_italic), verbatim
+from the Google Fonts source (github.com/google/fonts, ofl/barlow
+and ofl/barlowcondensed). Full licence text in docs/fonts/OFL.txt.

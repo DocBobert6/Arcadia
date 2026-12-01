@@ -1,0 +1,168 @@
+package app.arcadia
+
+import androidx.compose.foundation.shape.GenericShape
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/**
+ * ArcadiaUI tests (Phase 1.5): the design system is the plan's
+ * tokens, nothing purple, blades not rounded rectangles, and every
+ * rebuilt screen renders its Arcadia chrome.
+ *
+ * These are deliberately host-side and deterministic — no emulator,
+ * no screenshots. The blind-screenshot comparison itself is a
+ * code + mockup audit recorded in docs/UI-AUDIT.md: Robolectric
+ * cannot render faithful device screenshots in CI, so no
+ * screenshot is fabricated here.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class ArcadiaUiTest {
+
+    @get:Rule
+    val composeRule = createComposeRule()
+
+    private fun hueOf(color: Color): Float {
+        val r = color.red
+        val g = color.green
+        val b = color.blue
+        val max = maxOf(r, g, b)
+        val min = minOf(r, g, b)
+        if (max == min) return 0f
+        val d = max - min
+        val h = when (max) {
+            r -> (g - b) / d + (if (g < b) 6f else 0f)
+            g -> (b - r) / d + 2f
+            else -> (r - g) / d + 4f
+        }
+        return h * 60f
+    }
+
+    @Test
+    fun tokensAreThePlanTokens() {
+        assertEquals(Color(0xFF0060D0), ArcadiaTokens.SegaBlue)
+        assertEquals(Color(0xFF003A8C), ArcadiaTokens.DeepBlue)
+        assertEquals(Color(0xFF0B1526), ArcadiaTokens.InkNavy)
+        assertEquals(Color(0xFFC00010), ArcadiaTokens.GenesisRed)
+        assertEquals(Color(0xFF000000), ArcadiaTokens.OledBlack)
+        assertEquals(Color(0xFFFFFFFF), ArcadiaTokens.BoxWhite)
+    }
+
+    @Test
+    fun paletteHasNoPurple() {
+        // Purple / violet lives at hue 250-300. Sega blue sits
+        // near 211, Genesis red near 355; nothing may sit between.
+        for (color in ArcadiaPalette) {
+            val hue = hueOf(color)
+            val isChromatic = maxOf(color.red, color.green, color.blue) -
+                minOf(color.red, color.green, color.blue) > 0.05f
+            if (isChromatic) {
+                assertTrue("purple hue $hue in palette: $color", hue !in 250f..300f)
+            }
+        }
+    }
+
+    @Test
+    fun bladeShapeIsAClipCutNotARoundedRectangle() {
+        assertTrue(ArcadiaBladeShape is GenericShape)
+        assertTrue(ArcadiaBladeShapeMirrored is GenericShape)
+        assertEquals(14, BladeCut.value.toInt())
+        assertEquals(180, ArcadiaMotion.WIPE_MS)
+    }
+
+    @Test
+    fun libraryShowsFiveSystemBlades() {
+        composeRule.setContent {
+            LibraryScreen(onOpenGame = {}, onSettings = {})
+        }
+        composeRule.onNodeWithText("ARCADIA").assertIsDisplayed()
+        composeRule.onNodeWithText("SG-1000").assertIsDisplayed()
+        composeRule.onNodeWithText("MASTER SYSTEM").assertIsDisplayed()
+        composeRule.onNodeWithText("GAME GEAR").assertIsDisplayed()
+        composeRule.onNodeWithText("GENESIS / MEGA DRIVE").assertIsDisplayed()
+        composeRule.onNodeWithText("SEGA CD").assertIsDisplayed()
+        composeRule.onNodeWithText("LIBRARY").assertIsDisplayed()
+        composeRule.onNodeWithText("SEARCH").assertIsDisplayed()
+        composeRule.onNodeWithText("SETTINGS").assertIsDisplayed()
+    }
+
+    @Test
+    fun gamePageShowsPlayBladeAndSpecStrip() {
+        val entry = GameEntry(
+            id = "1",
+            fileName = "Sonic The Hedgehog 2.md",
+            title = "Sonic The Hedgehog 2",
+            system = GameSystem.GENESIS,
+            sizeBytes = 1024 * 1024,
+            uri = "content://test/sonic.md",
+        )
+        composeRule.setContent {
+            GamePage(
+                entry = entry,
+                onPlay = {},
+                onBack = {},
+                onSettings = {},
+                onSearch = {},
+            )
+        }
+        composeRule.onNodeWithText("SONIC THE HEDGEHOG 2").assertIsDisplayed()
+        composeRule.onNodeWithText("PLAY").assertIsDisplayed()
+        composeRule.onNodeWithText("BACK TO SHELF").assertIsDisplayed()
+        composeRule.onNodeWithText("GENESIS PLUS GX").assertIsDisplayed()
+    }
+
+    @Test
+    fun settingsShowsStripedHeadingsAndVersion() {
+        composeRule.setContent {
+            SettingsScreen(onBack = {}, onSearch = {})
+        }
+        composeRule.onNodeWithText("SETTINGS").assertIsDisplayed()
+        composeRule.onNodeWithText("ABOUT").assertIsDisplayed()
+        composeRule.onNodeWithText("ARCADIA 0.1.5").assertIsDisplayed()
+        composeRule.onNodeWithText("BIOS — SEGA CD").assertIsDisplayed()
+        composeRule.onNodeWithText("DIAGNOSTICS").assertIsDisplayed()
+    }
+
+    @Test
+    fun pauseBladeSlidesInFromTheLeft() {
+        val entry = GameEntry(
+            id = "1",
+            fileName = "Sonic The Hedgehog 2.md",
+            title = "Sonic The Hedgehog 2",
+            system = GameSystem.GENESIS,
+            sizeBytes = 1024 * 1024,
+            uri = "content://test/sonic.md",
+        )
+        composeRule.setContent {
+            PauseBlade(
+                entry = entry,
+                session = null,
+                status = "",
+                onStatus = {},
+                onResume = {},
+                onQuit = {},
+            )
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("PAUSED").assertIsDisplayed()
+        composeRule.onNodeWithText("RESUME").assertIsDisplayed()
+        composeRule.onNodeWithText("SAVE STATE").assertIsDisplayed()
+        composeRule.onNodeWithText("QUIT TO LIBRARY").assertIsDisplayed()
+    }
+
+    @Test
+    fun formatSizeUnits() {
+        assertEquals("512 B", formatSize(512))
+        assertEquals("2 KB", formatSize(2048))
+        assertEquals("1.0 MB", formatSize(1024 * 1024))
+    }
+}

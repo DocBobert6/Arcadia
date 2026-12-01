@@ -1,45 +1,64 @@
-# Arcadia 0.1.2 — core actually launches now + icon fix
+# Arcadia 0.1.5 — Phase 1.5 UI rebuild: Arcadia's own modern Sega look
 
-Fixes the one failure v0.1.1 did not: on Robert's Pixel 10a, games
-still would not launch — the v0.1.1 absolute-path dlopen was tried
-and the file was still not there, on a clean install ("I uninstalled
-old first"). No UI redesign in this release — that work is separate,
-in the plan/mockup (Phase 1.5).
+The Atomic-ported UI is gone. Library, game page, pause and
+settings are rebuilt in Arcadia's own design system (ArcadiaUI):
+Sega blue #0060D0 → #003A8C, ink navy, Genesis red for
+live/selected only, OLED black, Barlow Condensed bold italic
+headlines, 45° blade cuts, left blade rail, cartridge shelf.
+No purple, no Material 3, no rounded cards, no pill buttons,
+no centred dialogs anywhere.
 
-## Fixed
+## New
 
-- **Games now launch.** v0.1.1 fixed `extractNativeLibs` and the
-  absolute-path dlopen, but the core file itself was
-  `genesis_plus_gx_libretro_android.so` — no "lib" filename prefix.
-  AOSP's NativeLibrariesIterator only extracts an APK entry if it
-  ends `.so` AND its filename starts with "lib", so the installer
-  skipped the core on clean install and update alike, and even the
-  absolute-path dlopen under `nativeLibraryDir` found nothing.
-  The core is now renamed `libgenesis_plus_gx_libretro_android.so`
-  everywhere it matters — in `core/`, in the bridge dlopen path,
-  in `core/CORE-PIN.md` and the CI gates — same bytes, same SHA-256
-  pin. `extractNativeLibs=true` is kept. A permanent CI gate now
-  fails the build if any `.so` under `lib/` in the APK lacks the
-  "lib" prefix, so this can never ship again.
-- **Launcher icon no longer zoomed in.** The A occupied 338x333 px
-  of the 432x432 foreground (78% wide) — outside the adaptive-icon
-  safe zone (61%, ~264 px) — so it looked cropped in the launcher
-  and install dialog. It is now scaled to 260 px inside the safe
-  zone with proper padding, verified from a rendered icon, and the
-  legacy launcher sizes are regenerated from the corrected
-  foreground.
+- **Library as a cartridge shelf.** A horizontal rail of five
+  large angled system blades (SG-1000 → Sega CD) across the top;
+  below it, the selected system's shelf as a full-bleed strip of
+  oversized cartridge tiles — label stripe, grip ridges, spine
+  label, generated title cover until box art lands in Phase 2.
+  Zipped games carry a ZIP tag on the tile.
+- **Game page.** Full-bleed: box art on a slanted blue panel,
+  huge italic title, striped spec strip (system / core / file /
+  size), one dominant slanted PLAY blade, secondary actions as
+  text blades.
+- **Pause as a blade.** Back now slides a blue blade in from the
+  left over the dimmed game — Resume / Save state / Load state /
+  Quit to library — never a centred dialog.
+- **Settings as striped rows.** Full-width striped rows under
+  huge condensed headings (About / BIOS / Diagnostics), blade
+  switches, left blade rail. Same content, new identity.
+- **Left blade rail everywhere.** Library / Search / Settings as
+  stacked italic labels on a deep-blue vertical blade. Search
+  filters the shelf by title.
+- **Barlow Condensed, bundled.** Headlines are Barlow Condensed
+  bold italic, body is Barlow — OFL files bundled in res/font
+  from the Google Fonts source, with the licence in
+  docs/fonts/OFL.txt and THIRD_PARTY_NOTICES.md.
+- **Stripe-wipe motion.** Screen changes wipe diagonally in
+  180 ms; reduced motion (animator scale off) becomes an instant
+  cut.
+
+## Unchanged behaviour
+
+- Library scan: recursive to depth 16 from one main folder,
+  .zip games found and played in place, same as v0.1.2.
+- Game launch via Genesis Plus GX (lib-prefixed core,
+  extractNativeLibs=true, absolute-path dlopen), saves and save
+  states, BIOS store, overlays, pause. No haptics, no CRT
+  shaders, no onboarding — those are later phases.
 
 ## Not in this release
 
 Onboarding, full BIOS importer, box art, themes, per-console
-overlays, haptics, CRT shaders, BlastEm toggle, UI redesign.
-Saturn, Dreamcast and 32X are out.
+overlays, haptics, CRT shaders, BlastEm toggle, UI polish
+beyond this rebuild. Saturn, Dreamcast and 32X are out.
 
 ## Notes
 
 - Free and open source (GPL-3.0 frontend; Genesis Plus GX under its
-  non-commercial licence — free distribution only). No games, BIOS files
-  or keys are shipped; bring your own dumps.
-- Debug-signed APK (CI debug key). Uninstall any previous Arcadia debug
-  build first if the signature differs.
-- Arcadia is unofficial and is not affiliated with or endorsed by Sega.
+  own non-commercial licence; Barlow under OFL-1.1). Unofficial —
+  not affiliated with or endorsed by Sega.
+- The blind-screenshot comparison for this rebuild is recorded in
+  docs/UI-AUDIT.md: Robolectric cannot render faithful device
+  screenshots in CI, so the comparison is an honest code + mockup
+  audit, not fabricated screenshots. Robert's on-device look gate
+  is the real verdict.

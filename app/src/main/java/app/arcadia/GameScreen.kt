@@ -3,18 +3,24 @@ package app.arcadia
 import android.content.Context
 import android.net.Uri
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.Text
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -23,21 +29,24 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 
 /**
- * In-game screen: the game view fills the landscape frame, the
- * touch overlay sits on the edges (never over the centre), and the
- * device back button opens the pause menu.
+ * In-game screen, rebuilt in ArcadiaUI (Phase 1.5): the game view
+ * fills the landscape frame, the touch overlay sits on the edges
+ * (never over the centre) as blade-shaped buttons, and the device
+ * back button opens the pause menu — a blue blade sliding in from
+ * the left over the dimmed game, not a centred dialog.
  *
  * Phase 1 overlay: D-pad + the console's action buttons + Start.
  * Per-console overlays (6-button Genesis pad, Game Gear layout) and
- * haptics are Phase 3.
+ * haptics are Phase 3. Launch, saves and input behaviour are
+ * unchanged from v0.1.2.
  */
 @Composable
 fun GameScreen(entry: GameEntry, folderUri: Uri?, onQuit: () -> Unit) {
@@ -85,10 +94,18 @@ fun GameScreen(entry: GameEntry, folderUri: Uri?, onQuit: () -> Unit) {
                 verticalArrangement = Arrangement.Center,
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Text(error ?: "", color = Color.White, fontSize = 16.sp)
-                Button(onClick = onQuit, modifier = Modifier.padding(top = 16.dp)) {
-                    Text("Back to library")
-                }
+                Box(
+                    modifier = Modifier
+                        .width(120.dp)
+                        .height(5.dp)
+                        .background(ArcadiaTokens.GenesisRed),
+                )
+                Spacer(Modifier.height(12.dp))
+                ArcadiaHeadline("Could not launch", ArcadiaTokens.BoxWhite, 28)
+                Spacer(Modifier.height(8.dp))
+                ArcadiaBody(error ?: "", ArcadiaTokens.MistBlue)
+                Spacer(Modifier.height(16.dp))
+                BladeButton("Back to library", onClick = onQuit)
             }
         } else if (session != null && !paused) {
             OverlayPad(
@@ -97,7 +114,9 @@ fun GameScreen(entry: GameEntry, folderUri: Uri?, onQuit: () -> Unit) {
             )
         }
         if (paused) {
-            PauseMenu(
+            // Dimmed game behind the blade.
+            Box(modifier = Modifier.fillMaxSize().background(Color(0x99000000)))
+            PauseBlade(
                 entry = entry,
                 session = session,
                 status = status,
@@ -171,6 +190,8 @@ private fun OverlayPad(entry: GameEntry, onMask: (Int) -> Unit) {
     }
 }
 
+/** A blade-shaped overlay button: 45-degree cut, dark glass when
+ *  idle, solid Sega blue when pressed. No circles, no pills. */
 @Composable
 private fun PadButton(
     label: String,
@@ -182,9 +203,10 @@ private fun PadButton(
     Box(
         modifier = Modifier
             .size(size)
+            .clip(ArcadiaBladeShape)
             .background(
-                if (pressed) Color(0xFF1B83C4) else Color(0x8005080F),
-                CircleShape,
+                if (pressed) ArcadiaTokens.SegaBlue
+                else ArcadiaTokens.DarkPanel.copy(alpha = 0.5f),
             )
             .pointerInput(Unit) {
                 detectTapGestures(
@@ -197,12 +219,24 @@ private fun PadButton(
             },
         contentAlignment = Alignment.Center,
     ) {
-        Text(label, color = Color.White, fontSize = if (small) 12.sp else 18.sp)
+        AText(
+            text = label,
+            color = ArcadiaTokens.BoxWhite,
+            fontFamily = ArcadiaFonts.headline,
+            fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+            fontStyle = androidx.compose.ui.text.font.FontStyle.Italic,
+            fontSizeSp = if (small) 13 else 20,
+        )
     }
 }
 
+/**
+ * The pause menu as a blue blade sliding in from the left over the
+ * dimmed game (150-220 ms stripe-wipe, instant cut under reduced
+ * motion). Never a centred dialog.
+ */
 @Composable
-private fun PauseMenu(
+fun PauseBlade(
     entry: GameEntry,
     session: GameSession?,
     status: String,
@@ -210,33 +244,67 @@ private fun PauseMenu(
     onResume: () -> Unit,
     onQuit: () -> Unit,
 ) {
-    Box(
-        modifier = Modifier.fillMaxSize().background(Color(0xCC000000)),
-        contentAlignment = Alignment.Center,
+    val context = LocalContext.current
+    val wipeMs = if (ArcadiaMotion.reducedMotion(context)) 0 else ArcadiaMotion.WIPE_MS
+    AnimatedVisibility(
+        visible = true,
+        enter = slideInHorizontally(
+            animationSpec = tween(durationMillis = wipeMs),
+        ) { fullWidth -> -fullWidth },
+        exit = slideOutHorizontally(
+            animationSpec = tween(durationMillis = wipeMs),
+        ) { fullWidth -> -fullWidth },
     ) {
         Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier
+                .fillMaxHeight()
+                .width(340.dp)
+                .clip(ArcadiaBladeShapeMirrored)
+                .background(ArcadiaTokens.DeepBlue)
+                .padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text("Paused — ${entry.title}", color = Color.White, fontSize = 18.sp)
-            if (status.isNotEmpty()) Text(status, color = Color(0xFF9FD4F2), fontSize = 14.sp)
-            Button(onClick = onResume) { Text("Resume") }
-            Button(onClick = {
-                val ok = session?.saveState() == true
-                session?.persistMemory()
-                onStatus(if (ok) "State saved." else "State save failed.")
-            }) { Text("Save state") }
-            Button(
+            ArcadiaHeadline("Paused", ArcadiaTokens.BoxWhite, 36)
+            Box(
+                modifier = Modifier
+                    .width(96.dp)
+                    .height(5.dp)
+                    .background(ArcadiaTokens.GenesisRed),
+            )
+            ArcadiaHeadline(entry.title, ArcadiaTokens.MistBlue, 20)
+            if (status.isNotEmpty()) {
+                ArcadiaBody(status, ArcadiaTokens.BoxWhite)
+            }
+            Spacer(Modifier.height(8.dp))
+            BladeButton("Resume", onClick = onResume, modifier = Modifier.fillMaxWidth())
+            BladeButton(
+                "Save state",
+                onClick = {
+                    val ok = session?.saveState() == true
+                    session?.persistMemory()
+                    onStatus(if (ok) "State saved." else "State save failed.")
+                },
+                primary = false,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            BladeButton(
+                "Load state",
                 onClick = {
                     val ok = session?.loadState() == true
                     onStatus(if (ok) "State loaded." else "No saved state yet.")
                 },
+                primary = false,
                 enabled = session?.hasState() == true,
-            ) { Text("Load state") }
-            Button(onClick = {
-                session?.persistMemory()
-                onQuit()
-            }) { Text("Quit to library") }
+                modifier = Modifier.fillMaxWidth(),
+            )
+            TextBlade(
+                "Quit to library",
+                onClick = {
+                    session?.persistMemory()
+                    onQuit()
+                },
+                modifier = Modifier.fillMaxWidth(),
+            )
         }
     }
 }

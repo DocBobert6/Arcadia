@@ -12,8 +12,8 @@ android {
         applicationId = "app.arcadia"
         minSdk = 24
         targetSdk = 36
-        versionCode = 3
-        versionName = "0.1.2"
+        versionCode = 4
+        versionName = "0.1.5"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -44,7 +44,9 @@ dependencies {
     implementation("androidx.activity:activity-compose:1.11.0")
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-graphics")
-    implementation("androidx.compose.material3:material3")
+    // No Material 3 dependency: ArcadiaUI (Phase 1.5) is built from
+    // BasicText + foundation primitives only, so no M3 colour or
+    // typography can leak onto a screen. Do not re-add it for UI.
     implementation("androidx.documentfile:documentfile:1.0.1")
 
     // Startup-path gate (Robolectric): the gate exists because green

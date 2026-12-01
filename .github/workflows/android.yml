@@ -182,6 +182,33 @@ jobs:
       # instead: manifest extractNativeLibs=true + core present in
       # the APK (verify_manifest.py) and the bridge binary's
       # absolute-path dlopen (Verify bridge step above).
+      # Phase 1.5 UI guard: no Material 3, no rounded shapes, no
+      # purple anywhere in the visible UI sources. ArcadiaUI is
+      # built from BasicText + foundation primitives only; the
+      # material3 dependency was removed in 0.1.5. If this fails,
+      # an Atomic/Poing import has crept back in — remove it, do
+      # not weaken the guard.
+      - name: Verify ArcadiaUI has no Material 3 or purple
+        run: |
+          set -euo pipefail
+          if grep -rn "androidx.compose.material3" app/src/main/java/ ; then
+            echo "FAIL: Material 3 import in visible UI sources"
+            exit 1
+          fi
+          if grep -rn "CircleShape\|RoundedCornerShape" app/src/main/java/ ; then
+            echo "FAIL: rounded shape in visible UI sources"
+            exit 1
+          fi
+          if grep -rniE "6200EE|6750A4|BB86FC|7C4DFF|9C27B0" app/src/main/java/ app/src/main/res/values/ ; then
+            echo "FAIL: purple hex in UI sources"
+            exit 1
+          fi
+          grep -q "0xFF0060D0" app/src/main/java/app/arcadia/ArcadiaUI.kt || {
+            echo "FAIL: plan Sega blue token missing from ArcadiaUI"
+            exit 1
+          }
+          echo "ArcadiaUI guard OK: no M3, no rounded shapes, no purple"
+
       - name: Run unit tests (incl. Robolectric startup gate)
         run: ./gradlew :app:testDebugUnitTest
 
@@ -255,8 +282,8 @@ jobs:
           AAPT=$(ls "$ANDROID_HOME/build-tools/"*/aapt2 | sort -V | tail -1)
           BADGING=$("$AAPT" dump badging "$APK" | head -1)
           echo "$BADGING"
-          echo "$BADGING" | grep -q "name='app.arcadia' versionCode='3' versionName='0.1.2'" || {
-            echo "APK is not app.arcadia 0.1.2/code 3: $BADGING"
+          echo "$BADGING" | grep -q "name='app.arcadia' versionCode='4' versionName='0.1.5'" || {
+            echo "APK is not app.arcadia 0.1.5/code 4: $BADGING"
             exit 1
           }
 
@@ -328,7 +355,7 @@ jobs:
             echo ""
             echo "- Tag $TAG, commit $GITHUB_SHA; workflow run $GITHUB_RUN_ID."
             echo "- Debug-signed APK (CI debug key): $APK, $SIZE bytes, SHA-256: \`$SHA256\`."
-            echo "- Verified by the build job: dex register guard, manifest-to-dex resolution, landscape lock, package app.arcadia 0.1.2 / code 3, core-load gates (extractNativeLibs=true, core in APK under a lib-prefixed name, absolute-path dlopen in bridge, no unprefixed .so under lib/)."
+            echo "- Verified by the build job: dex register guard, manifest-to-dex resolution, landscape lock, package app.arcadia 0.1.5 / code 4, core-load gates (extractNativeLibs=true, core in APK under a lib-prefixed name, absolute-path dlopen in bridge, no unprefixed .so under lib/)."
           } > release-notes-final.md
           if gh release view "$TAG" >/dev/null 2>&1; then
             echo "release $TAG already exists — refreshing its notes and uploading the asset"
