@@ -7,7 +7,9 @@ receiver and provider, and checks each one resolves to a class in
 the APK's dex files (dexdump). Also checks:
   - package is app.arcadia
   - MainActivity is landscape-locked
-  - INTERNET is declared (v0.2.2: box-art fetch only) and NO other
+  - INTERNET and VIBRATE are declared (v0.2.2: box-art fetch
+    only; v0.3.2: per-control haptics — the VIBRATE declaration
+    is what makes Vibrator.vibrate() legal at all) and NO other
     declared permission appears — the only other entry is the
     build-added DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION
 
@@ -177,8 +179,11 @@ def main():
         sys.exit(1)
 
     # v0.2.2: INTERNET is declared for one thing only — box-art
-    # fetch from libretro-thumbnails — and no other permission
-    # may appear. The one exception is
+    # fetch from libretro-thumbnails — and v0.3.2 adds VIBRATE,
+    # for the per-control haptics (without it every
+    # Vibrator.vibrate() throws SecurityException and the
+    # haptics are silently dead — the v0.3.0/v0.3.1 fault). No
+    # other permission may appear. The one exception is
     # app.arcadia.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION, which
     # the build itself adds to every merged manifest (dynamic
     # broadcast receivers); it is not a declared permission and
@@ -188,6 +193,7 @@ def main():
     print("declared permissions:", sorted(declared))
     allowed = {
         "android.permission.INTERNET",
+        "android.permission.VIBRATE",
         "app.arcadia.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION",
     }
     if declared != allowed:
@@ -196,7 +202,7 @@ def main():
             f"{sorted(allowed)}, found {sorted(declared)}"
         )
         sys.exit(1)
-    print("permissions OK: INTERNET only (plus the build-added dynamic-receiver permission)")
+    print("permissions OK: INTERNET + VIBRATE (plus the build-added dynamic-receiver permission)")
 
     # MainActivity must be landscape-locked (enum 0, or the string).
     main_orient = None

@@ -9,6 +9,18 @@
          default and can be turned off in Settings → Library
          ("Covers folder only" / "Generated title covers only"). -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- v0.3.2: VIBRATE is what makes the per-control haptics
+         (Phase 3) actually fire. It was never declared: every
+         Vibrator.vibrate() call threw SecurityException, and
+         HapticsPlayer swallowed it silently — so v0.3.0 and
+         v0.3.1 felt nothing on device although the wiring, the
+         defaults and the Composition engine were all correct.
+         VIBRATE is a normal permission: declaring it here is
+         enough, no runtime prompt. tools/verify_manifest.py
+         allows exactly INTERNET + VIBRATE (+ the build-added
+         dynamic-receiver permission), and HapticsTest guards
+         this declaration so it can never be lost again. -->
+    <uses-permission android:name="android.permission.VIBRATE" />
     <!-- No broad storage permission: all folder access is SAF. -->
 
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />

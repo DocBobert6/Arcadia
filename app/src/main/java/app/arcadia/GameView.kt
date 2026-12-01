@@ -263,22 +263,32 @@ fun controllerButtonRects(
             val colLeft = { col: Int -> gridLeft + col * (facePx + gapPx) }
             if (pad.layout == PadLayout.GENESIS_SIX) {
                 // X/Y/Z row directly above A/B/C, smaller and
-                // centred in their columns. Its bottom sits
-                // above the HIGHEST point of the arc (C's top),
-                // not above A's top — B and C rise into the row
-                // otherwise (the arc lifts C 79px at base scale).
+                // centred in their columns — and on the SAME
+                // rising arc as A/B/C, not on a flat line
+                // (v0.3.2: the flat row read as misaligned
+                // against the arced row — each column's gap
+                // differed by the rise). Z's bottom clears C's
+                // top by one gap; Y clears B by the same gap,
+                // X clears A by the same gap, because the top
+                // row rises by the same rise / rise / 2 steps.
+                // Its bottom sits above the HIGHEST point of
+                // the arc (C's top), not above A's top — B and
+                // C rise into the row otherwise (the arc lifts
+                // C 79px at base scale).
                 val xyzPx = (facePx * ControllerPad.XYZ_SIZE_FACTOR).roundToInt()
-                val xyzBottom = cTop - gapPx
-                val xyzTop = xyzBottom - xyzPx
+                val zTop = cTop - gapPx - xyzPx
+                val yTop = zTop + rise / 2
+                val xTop = zTop + rise
+                val xyzTops = listOf(xTop, yTop, zTop)
                 for ((col, id) in listOf(0 to "x", 1 to "y", 2 to "z")) {
                     out += PlacedControl(
                         id,
-                        rect(colLeft(col) + (facePx - xyzPx) / 2, xyzTop, xyzPx),
+                        rect(colLeft(col) + (facePx - xyzPx) / 2, xyzTops[col], xyzPx),
                     )
                 }
                 // Start centre + Mode top-right, one row above
-                // the X/Y/Z row.
-                val rowBottom = xyzTop - gapPx
+                // the X/Y/Z row — above its HIGHEST point (Z).
+                val rowBottom = zTop - gapPx
                 pad.start?.let {
                     out += PlacedControl(
                         "start",

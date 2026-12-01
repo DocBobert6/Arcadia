@@ -5,12 +5,15 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -420,13 +423,16 @@ class LayoutFitTest {
     @Test
     fun overlayEditorFits() {
         // v0.3.1: the editor is one 923x411dp page — 64dp top
-        // bar, the simulated game page, 44dp bottom bar — with
-        // no scrolling. The top bar's buttons must sit inside
+        // bar, the simulated game page, 88dp bottom bar
+        // (v0.3.2: selection row + console row) — with no
+        // scrolling. The top bar's buttons must sit inside
         // the 395dp budget; the simulated picture's label must
         // be visible; the console blades must exist (they sit
         // in the bottom bar, at the very bottom edge like the
         // in-game overlay's own bottom row, so they are
-        // asserted present, not budgeted).
+        // asserted present, not budgeted). The selection row
+        // (Actions / Pair / Clear) sits one row above them,
+        // inside the budget.
         composeRule.setContent {
             Box(modifier = Modifier.requiredSize(923.dp, 411.dp)) {
                 OverlayEditorScreen(
@@ -440,9 +446,70 @@ class LayoutFitTest {
             }
         }
         composeRule.waitForIdle()
-        assertFits("SAVE", "RESET", "BACK", "SIMULATED GAME PICTURE")
+        assertFits("SAVE", "RESET", "BACK", "SIMULATED GAME PICTURE", "ACTIONS")
         composeRule.onNodeWithText("SEGA CD").assertExists()
         composeRule.onNodeWithText("GENESIS").assertExists()
+        composeRule.onNodeWithText("PAIR").assertExists()
+        composeRule.onNodeWithText("CLEAR").assertExists()
+        composeRule.onNodeWithText("Nothing selected").assertExists()
+    }
+
+    @Test
+    fun editorGroupSelectionSelectsActions() {
+        // v0.3.2: the Actions blade selects all the action
+        // buttons as one group (Genesis 6-button: 6).
+        composeRule.setContent {
+            Box(modifier = Modifier.requiredSize(923.dp, 411.dp)) {
+                OverlayEditorScreen(
+                    initialSystem = GameSystem.GENESIS,
+                    game = null,
+                    loadLayout = { OverlayLayout.DEFAULT },
+                    saveLayout = { _, _ -> },
+                    resetLayout = {},
+                    onDone = {},
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("ACTIONS").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Actions (6)").assertExists()
+    }
+
+    @Test
+    fun editorPairSelectionSelectsTwo() {
+        // v0.3.2: Pair mode adds a second control to the
+        // selection — any two, resized together.
+        composeRule.setContent {
+            Box(modifier = Modifier.requiredSize(923.dp, 411.dp)) {
+                OverlayEditorScreen(
+                    initialSystem = GameSystem.GENESIS,
+                    game = null,
+                    loadLayout = { OverlayLayout.DEFAULT },
+                    saveLayout = { _, _ -> },
+                    resetLayout = {},
+                    onDone = {},
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("PAIR").performClick()
+        composeRule.waitForIdle()
+        clickControl("a")
+        clickControl("b")
+        composeRule.onNodeWithText("A, B").assertExists()
+    }
+
+    /** Tap a control on the simulated game page, by its
+     *  content description — a real touch at its centre, so
+     *  the drag detector's press path runs. */
+    private fun clickControl(id: String) {
+        val node = composeRule
+            .onNodeWithContentDescription("Overlay control $id")
+            .fetchSemanticsNode()
+        val center = node.boundsInRoot.center
+        composeRule.onRoot().performTouchInput { click(center) }
+        composeRule.waitForIdle()
     }
 
     private fun sonicEntry() = GameEntry(

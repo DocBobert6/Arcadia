@@ -1,3 +1,86 @@
+# Arcadia 0.3.2 — Haptics that fire, the overlay perfected, group/pair editing
+
+Robert's verdict on v0.3.1 (2026-12-01): "Still no haptics." — and the
+overlay controls to be refined and perfected, same pads, still just
+outlines. Plus the editor follow-up the same morning: controls editable
+together as a group AND separately, resize as one simple gesture, and
+pairs resized together. This release is all three, and the overlay audit
+(2026-12-01) pinned the haptics fault while it was in flight.
+
+## What is new
+
+- **Haptics actually fire (the fault).** The manifest never declared
+  `android.permission.VIBRATE`, so every `Vibrator.vibrate()` call
+  threw `SecurityException` — and the player swallowed it silently.
+  That is the whole fault: the wiring, the defaults (haptics on,
+  Light 50) and the Composition engine were all correct, and
+  v0.3.0/v0.3.1 felt nothing on any control because of one missing
+  manifest line. The permission is now declared (a normal permission
+  — declaring it is enough, no prompt), a failed play is logged
+  instead of vanishing, and two gates guard the declaration: the CI
+  manifest gate now requires VIBRATE, and unit tests fail on a
+  manifest without it (plus a runtime granted-check).
+- **Per-control haptic preview.** Settings → Controls → Haptics now
+  has a "Try each control" section: D-pad, A, B, C, X, Y, Z, Start,
+  Mode, Save, Load, Menu, Pause — tap a row to feel that control's
+  exact press haptic, without launching a game. The preview bypasses
+  the master toggle (it tests the motor and the engine, not the
+  toggle); gameplay still honours it. If a row is felt here and the
+  same control is silent in play, the fault is in the gameplay
+  wiring; if it is silent here too, the fault is in the engine.
+- **Haptics map re-aligned to the plan (audit F3).** The shipped map
+  had drifted from the plan on 10+ rows; the code now matches the
+  plan's numbers: per-console D-pad (SG Tick 8ms 0.45x, MS Tick 10ms
+  0.55x, GG Tick 8ms 0.40x, Genesis Tick 10ms 0.60x — no more one
+  flat 0.30x); Genesis A/B/C Snap 12ms at 0.70x / 0.80x / 0.75x;
+  X/Y/Z Crisp 10ms at three distinct scales, X 0.62x, Y 0.70x, Z
+  0.66x (they were three identical 0.70x effects, untellable apart);
+  SG/MS/GG 1/2 durations and kinds restored (Game Gear Button 1 is
+  a Click again); Start 0.50x, Pause Click 15ms 0.75x, Mode Tick 6ms
+  0.35x, Disc Click 12ms 0.70x + Thud 18ms 0.60x, warning one-shot
+  20ms 0.70x. Release is now ~0.50x of the press, never below 0.15x
+  absolute (audit F11 — the old 0.30x rule put the D-pad release at
+  0.09x, likely unfelt; Poing raised its release the same way).
+- **Overlay look, refined and perfected.** Same authentic pads, still
+  outline-only, no colour. One stroke family for every control (the
+  dish read heavier than the buttons); the D-pad cross is drawn once
+  (it was drawn twice, doubling its edge); the dish and the disc
+  carry the same lit/shaded bevel arcs as the face buttons; letters
+  are centred on their ink, not their line box, so they sit exactly
+  centred in their rings; the X/Y/Z row now rides the same rising
+  arc as A/B/C (it was flat, so each column's gap differed).
+- **Group, pair and single editing — one simple resize gesture.**
+  The editor's selection is now one control, any pair, or the whole
+  action group (Actions blade). Tap to select, Pair mode adds a
+  second control, dragging any selected control moves the whole
+  selection. Resize is one square handle on the selection's bounding
+  box (or pinch for the whole overlay) — no fiddly corner handles;
+  the round handle fades the selection. Each control keeps its own
+  size and opacity in the layout, so a group/pair resize or fade
+  touches only its selection, in play exactly as in the editor, and
+  a resize can never push a button onto the picture or into its
+  neighbour. The bottom bar is now two rows (selection row +
+  console row).
+
+## What is unchanged
+
+Simulated-page editor, per-game pause-menu editing, authentic pad
+shapes, outline-only style, CRT presets, BlastEm toggle, v0.2.3 fit,
+core load + picture + sound, box-art fetch, diagnostics capture.
+
+## Device check for Robert
+
+- Settings → Controls → Haptics → tap each "Feel it" row: every
+  control should be felt, each distinct (B strongest of A/B/C; X/Y/Z
+  three different weights; D-pad a light tick, firmer than before).
+- Play Sonic 2: A/B/C, X/Y/Z, D-pad direction changes, Start — all
+  felt in game, with a lighter tick on release.
+- Overlay look: same pads, cleaner lines, letters centred, X/Y/Z on
+  the arc with A/B/C.
+- Editor: Actions blade selects all six buttons; Pair + two taps
+  selects a pair; drag the square handle to resize the selection;
+  drag any selected control to move them together.
+
 # Arcadia 0.3.1 — Overlay editor redesign: simulated game page, per-game layouts, authentic pads, outline-only
 
 v0.3.0 passed Robert's device check for Phase 3 except one thing: the

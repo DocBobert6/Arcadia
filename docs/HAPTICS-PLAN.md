@@ -32,8 +32,10 @@ finalised plan's numbers, now assigned PER CONTROL (not per console).
 ### Action buttons — distinct per button group
 
 - Genesis A/B/C: main Snap click (proposal: Click 12ms 0.80x).
-- Genesis 6-button X/Y/Z: shorter Crisp Click (proposal: Click 10ms
-  0.70x) — shorter and lighter than A/B/C so the rows read eyes-free.
+- Genesis 6-button X/Y/Z: shorter Crisp Click — three distinct
+  scales (v0.3.2, audit F3: X Click 10ms 0.62x, Y Click 10ms
+  0.70x, Z Click 10ms 0.66x), never one shared value, so the
+  three buttons are tellable blind and the rows read eyes-free.
 - SG-1000 / Master System / Game Gear 1/2: their console's tap/click,
   with primary fire slightly stronger than secondary:
   - SG-1000 Soft Tap (Tick 8ms 0.45x); button 1 marginally stronger
@@ -65,7 +67,9 @@ finalised plan's numbers, now assigned PER CONTROL (not per console).
 ### Release
 
 - Releasing any control fires that control's own lighter release
-  tick (~0.30× its press) — release is never silent and never
+  tick (~0.50× its press, never below 0.15× absolute — v0.3.2,
+  audit F11: the old ~0.30× put the D-pad release at 0.09×,
+  likely unfelt) — release is never silent and never
   repeats the press effect. Down and up never feel the same.
   Silence is reserved for D-pad hold (no repeat rattle), scrolling,
   fast-forward, and non-control gameplay events.

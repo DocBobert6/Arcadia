@@ -39,6 +39,83 @@ class OverlayLayoutTest {
     }
 
     @Test
+    fun parseRoundTripWithPerControlSizesAndOpacities() {
+        val layout = OverlayLayout(0, 0, 0, 0, 1.0f, 1.0f)
+            .withControlOffset("b", 12, -8)
+            .withControlSize("b", 1.1f)
+            .withControlSize("a", 0.9f)
+            .withControlOpacity("c", 0.6f)
+        assertEquals(layout, OverlayLayout.parse(layout.serialize()))
+        assertEquals(1.1f, layout.controlSizeFactor("b"), 0f)
+        assertEquals(0.9f, layout.controlSizeFactor("a"), 0f)
+        assertEquals(1.0f, layout.controlSizeFactor("c"), 0f)
+        assertEquals(0.6f, layout.controlOpacity("c"), 0f)
+        assertEquals(1.0f, layout.controlOpacity("b"), 0f)
+    }
+
+    @Test
+    fun perControlSizeCombinedStaysInTheProvedRange() {
+        // The COMBINED size (global scale × the control's own
+        // multiplier) never leaves [SCALE_MIN, SCALE_MAX], so a
+        // per-control resize can never push a button onto the
+        // picture or off the screen.
+        val big = OverlayLayout(scale = 1.15f).withControlSize("b", 1.15f)
+        assertEquals(1.0f, big.controlSizeFactor("b"), 0f)
+        val small = OverlayLayout(scale = 0.75f).withControlSize("b", 0.5f)
+        assertEquals(1.0f, small.controlSizeFactor("b"), 0f)
+        val mid = OverlayLayout(scale = 1.0f).withControlSize("b", 1.15f)
+        assertEquals(1.15f, mid.controlSizeFactor("b"), 0f)
+        // The multiplier itself never exceeds SIZE_FACTOR_MAX,
+        // even where the combined range would allow more —
+        // neighbours keep their gap at the extremes.
+        val capped = OverlayLayout(scale = 0.75f).withControlSize("b", 3f)
+        assertEquals(OverlayLayout.SIZE_FACTOR_MAX, capped.controlSizeFactor("b"), 0f)
+        // A 1.0 multiplier stores nothing.
+        val cleared = mid.withControlSize("b", 1.0f)
+        assertFalse("b" in cleared.sizes)
+    }
+
+    @Test
+    fun perControlOpacityClampsAndDropsWhenItEqualsTheGlobal() {
+        val wild = OverlayLayout(opacity = 1.0f).withControlOpacity("b", 5f)
+        assertEquals(OverlayLayout.OPACITY_MAX, wild.controlOpacity("b"), 0f)
+        val low = OverlayLayout(opacity = 1.0f).withControlOpacity("b", 0f)
+        assertEquals(OverlayLayout.OPACITY_MIN, low.controlOpacity("b"), 0f)
+        val cleared = wild.withControlOpacity("b", 1.0f)
+        assertFalse("b" in cleared.opacities)
+    }
+
+    @Test
+    fun malformedSizeAndOpacityEntriesAreDroppedNotFatal() {
+        val layout = OverlayLayout.parse(
+            "0,0,0,0,1.0,1.0;b=12,-8;sz:b=1.1;sz:x=notanum;op:c=0.6;op:a=high;sz:=2.0",
+        )
+        assertEquals(ControlOffset(12, -8), layout.controlOffset("b"))
+        assertEquals(1.1f, layout.controlSizeFactor("b"), 0f)
+        assertEquals(1.0f, layout.controlSizeFactor("x"), 0f)
+        assertEquals(0.6f, layout.controlOpacity("c"), 0f)
+        assertEquals(1.0f, layout.controlOpacity("a"), 0f)
+    }
+
+    @Test
+    fun withControlOffsetsMovesSeveralAtOnce() {
+        // A group / pair drag: every selected control shifts
+        // by the same drag, each clamped on its own.
+        val layout = OverlayLayout()
+            .withControlOffsets(
+                mapOf("a" to ControlOffset(10, -10), "b" to ControlOffset(10, -10)),
+            )
+        assertEquals(ControlOffset(10, -10), layout.controlOffset("a"))
+        assertEquals(ControlOffset(10, -10), layout.controlOffset("b"))
+        assertEquals(ControlOffset(), layout.controlOffset("c"))
+        // Moving the group back to zero drops both entries.
+        val cleared = layout.withControlOffsets(
+            mapOf("a" to ControlOffset(), "b" to ControlOffset()),
+        )
+        assertTrue(cleared.controls.isEmpty())
+    }
+
+    @Test
     fun oldSixFieldFormStillParses() {
         // v0.3.0 stored layouts have no per-control section.
         val layout = OverlayLayout.parse("16,-24,-40,8,1.1,0.8")
@@ -180,6 +257,11 @@ class OverlayLayoutTest {
             var dragged = layout
             for (id in pad.controlIds()) {
                 dragged = dragged.withControlOffset(id, 500, 500, pad)
+                // Wild per-control sizes too: the combined size
+                // clamps to the proved range, so a group / pair
+                // resize at the extremes still clears.
+                dragged = dragged.withControlSize(id, 3f, pad)
+                dragged = dragged.withControlOpacity(id, 0f, pad)
             }
             val rects = editedOverlayRects(viewW, viewH, dragged, pad, density)
             for (p in rects) {

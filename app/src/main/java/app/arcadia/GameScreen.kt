@@ -392,8 +392,7 @@ private fun OverlayPad(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .onSizeChanged { viewSize = it }
-            .graphicsLayer { alpha = layout.opacity },
+            .onSizeChanged { viewSize = it },
     ) {
         for (p in placed) {
             val wDp = with(density) { (p.rect.right - p.rect.left).toDp() }
@@ -401,7 +400,14 @@ private fun OverlayPad(
             Box(
                 modifier = Modifier
                     .offset { IntOffset(p.rect.left, p.rect.top) }
-                    .size(wDp, hDp),
+                    .size(wDp, hDp)
+                    // v0.3.2: no whole-overlay alpha — each
+                    // control carries its own opacity
+                    // (layout.controlOpacity, defaulting to
+                    // the global one), so a group / pair fade
+                    // in the editor applies to that selection
+                    // only, in play exactly as in the editor.
+                    .graphicsLayer { alpha = layout.controlOpacity(p.id) },
             ) {
                 if (p.id == "dpad") {
                     PadDpad(

@@ -18,10 +18,13 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 
 /**
  * The overlay's look (v0.3.1, Robert 2026-12-01 10:08):
@@ -39,6 +42,19 @@ import androidx.compose.ui.unit.dp
  * a flat colour flash. The same drawing is used in-game and in
  * the editor's simulated game page.
  *
+ * v0.3.2 polish (Robert 2026-12-01 11:05 — "refine and
+ * perfect"): one stroke family for every control (the D-pad
+ * dish and the face buttons used different stroke rules, so
+ * the dish read heavier than the buttons); the cross is drawn
+ * ONCE (it was drawn twice, a bright pass over a dim pass,
+ * which doubled its edge); the dish and the disc carry the
+ * same lit/shaded bevel arcs as the face buttons; and the
+ * letters are centred on their INK (the glyph's own bounding
+ * box), not on the text line box — the line box's ascender
+ * sits the glyph a touch high, which is why the letters read
+ * slightly off-centre in their rings. Layouts, shapes and the
+ * outline-only rule are unchanged.
+ *
  * No rounded-shape or Material primitives are used: everything
  * is Canvas strokes, so the ArcadiaUI guard (no rounded shapes
  * in visible UI sources) is untouched.
@@ -46,6 +62,15 @@ import androidx.compose.ui.unit.dp
 
 private val PadInk = Color(0xFFFFFFFF)
 private val PadInkStrong = Color(0xFFF2F2F2)
+
+/** One stroke family, in dp, for every control: the outer
+ *  ring, the inner (bevel) ring and the bevel arcs. A fixed
+ *  dp weight — not a fraction of each control's own size — is
+ *  what makes the dish, the disc and the buttons read as one
+ *  family instead of three weights. */
+private val OuterStrokeDp = 3.dp
+private val InnerStrokeDp = 2.dp
+private val BevelStrokeDp = 2.5.dp
 
 private fun strokeAlpha(pressed: Boolean): Float = if (pressed) 0.55f else 0.95f
 
@@ -63,6 +88,11 @@ private fun faceLabelSp(spec: PadControlSpec): Int = when {
  * [onChange] fires true on press, false on release.
  * [interactive] false draws the button only — the editor uses
  * it, so its own drag gestures own the touch.
+ *
+ * The label is drawn in the same Canvas (not a Text child):
+ * it is centred on the glyph's INK bounding box, so an
+ * italic bold letter — whose line box sits it a touch high —
+ * reads exactly centred in its ring (v0.3.2 polish).
  */
 @Composable
 fun PadRoundButton(
@@ -73,6 +103,7 @@ fun PadRoundButton(
     onHaptic: ((Boolean) -> Unit)? = null,
     interactive: Boolean = true,
 ) {
+    val textMeasurer = rememberTextMeasurer()
     Box(
         modifier = Modifier
             .size(size)
@@ -96,7 +127,12 @@ fun PadRoundButton(
             val px = size.toPx()
             val cx = px / 2f
             val cy = px / 2f
-            val sw = (px * 0.05f).coerceAtLeast(2.5.dp.toPx())
+            // One stroke family for every control (see the
+            // file header): the same dp weights on a button,
+            // a dish and a disc.
+            val sw = OuterStrokeDp.toPx()
+            val swInner = InnerStrokeDp.toPx()
+            val swBevel = BevelStrokeDp.toPx()
             // Pressed sinks inward: every ring draws smaller.
             val sink = if (pressed) 2.5.dp.toPx() else 0f
             val rOuter = px / 2f - sw / 2f - sink
@@ -119,7 +155,7 @@ fun PadRoundButton(
                     radius = rInner,
                     center = Offset(cx, cy),
                     alpha = if (pressed) 0.9f else 0.35f,
-                    style = Stroke(width = if (pressed) sw * 1.4f else sw * 0.7f),
+                    style = Stroke(width = if (pressed) swInner * 1.4f else swInner * 0.7f),
                 )
             }
             // Bevel arcs: idle, light falls top-left; pressed,
@@ -131,18 +167,18 @@ fun PadRoundButton(
                 drawArc(
                     color = PadInk, startAngle = 0f, sweepAngle = 90f,
                     useCenter = false, topLeft = arcRect.topLeft, size = arcRect.size,
-                    alpha = 0.8f, style = Stroke(width = sw * 0.8f),
+                    alpha = 0.8f, style = Stroke(width = swBevel),
                 )
             } else {
                 drawArc(
                     color = PadInk, startAngle = 180f, sweepAngle = 90f,
                     useCenter = false, topLeft = arcRect.topLeft, size = arcRect.size,
-                    alpha = 0.8f, style = Stroke(width = sw * 0.8f),
+                    alpha = 0.8f, style = Stroke(width = swBevel),
                 )
                 drawArc(
                     color = PadInk, startAngle = 0f, sweepAngle = 90f,
                     useCenter = false, topLeft = arcRect.topLeft, size = arcRect.size,
-                    alpha = 0.25f, style = Stroke(width = sw * 0.8f),
+                    alpha = 0.25f, style = Stroke(width = swBevel),
                 )
             }
             // Tactile dot (Genesis 6-button B and Y): a small
@@ -150,22 +186,53 @@ fun PadRoundButton(
             if (spec.tactileDot) {
                 drawCircle(
                     color = PadInk,
-                    radius = 2.5.dp.toPx(),
+                    radius = 2.dp.toPx(),
                     center = Offset(cx, cy - rOuter * 0.55f),
                     alpha = 0.9f,
                     style = Stroke(width = 2.dp.toPx()),
                 )
             }
+            // The label, centred on its INK: the union of the
+            // glyph bounding boxes, so the letter's visual
+            // centre — not its line box, which sits an italic
+            // bold glyph a touch high — is the button's
+            // centre. Under a text stack that reports no ink
+            // boxes, fall back to the layout box.
+            val labelStyle = TextStyle(
+                color = PadInkStrong,
+                fontFamily = ArcadiaFonts.headline,
+                fontWeight = FontWeight.Bold,
+                fontStyle = androidx.compose.ui.text.font.FontStyle.Italic,
+                fontSize = faceLabelSp(spec).sp,
+            )
+            val labelLayout = textMeasurer.measure(spec.label, labelStyle)
+            var inkLeft = Float.MAX_VALUE
+            var inkTop = Float.MAX_VALUE
+            var inkRight = -Float.MAX_VALUE
+            var inkBottom = -Float.MAX_VALUE
+            var hasInk = false
+            for (i in spec.label.indices) {
+                val b = labelLayout.getBoundingBox(i)
+                if (b.width <= 0f || b.height <= 0f) continue
+                hasInk = true
+                inkLeft = minOf(inkLeft, b.left)
+                inkTop = minOf(inkTop, b.top)
+                inkRight = maxOf(inkRight, b.right)
+                inkBottom = maxOf(inkBottom, b.bottom)
+            }
+            val origin = if (hasInk) {
+                Offset(
+                    cx - (inkLeft + inkRight) / 2f,
+                    cy - (inkTop + inkBottom) / 2f,
+                )
+            } else {
+                Offset(
+                    cx - labelLayout.size.width / 2f,
+                    cy - labelLayout.size.height / 2f,
+                )
+            }
+            drawText(labelLayout, topLeft = origin)
         }
-        AText(
-            text = spec.label,
-            color = PadInkStrong,
-            fontFamily = ArcadiaFonts.headline,
-            fontWeight = FontWeight.Bold,
-            fontStyle = androidx.compose.ui.text.font.FontStyle.Italic,
-            fontSizeSp = faceLabelSp(spec),
-            textAlign = TextAlign.Center,
-        )
     }
 }
 
@@ -227,11 +294,19 @@ fun PadDpad(
             val px = size.toPx()
             val cx = px / 2f
             val cy = px / 2f
-            val sw = (px * 0.028f).coerceAtLeast(2.5.dp.toPx())
+            // One stroke family for every control (see the
+            // file header): the same dp weights on the dish
+            // as on the buttons.
+            val sw = OuterStrokeDp.toPx()
+            val swInner = InnerStrokeDp.toPx()
+            val swBevel = BevelStrokeDp.toPx()
             val anyPressed = pressedMask != 0
             when (pad.dpadShape) {
                 PadControlShape.CROSS_DISH -> {
-                    // Dish: outer ring + dim inner ring.
+                    // Dish: outer ring + dim inner ring + the
+                    // same lit/shaded bevel arcs as the face
+                    // buttons (v0.3.2: the dish had no bevel,
+                    // so it read flatter than the buttons).
                     drawCircle(
                         color = PadInk, radius = px / 2f - sw / 2f,
                         center = Offset(cx, cy),
@@ -241,11 +316,35 @@ fun PadDpad(
                     drawCircle(
                         color = PadInk, radius = px / 2f - sw - 4.dp.toPx(),
                         center = Offset(cx, cy),
-                        alpha = 0.3f, style = Stroke(width = sw * 0.7f),
+                        alpha = 0.3f, style = Stroke(width = swInner * 0.7f),
                     )
+                    val rArc = px / 2f - sw
+                    val arcRect = Rect(cx - rArc, cy - rArc, cx + rArc, cy + rArc)
+                    if (anyPressed) {
+                        drawArc(
+                            color = PadInk, startAngle = 0f, sweepAngle = 90f,
+                            useCenter = false, topLeft = arcRect.topLeft, size = arcRect.size,
+                            alpha = 0.8f, style = Stroke(width = swBevel),
+                        )
+                    } else {
+                        drawArc(
+                            color = PadInk, startAngle = 180f, sweepAngle = 90f,
+                            useCenter = false, topLeft = arcRect.topLeft, size = arcRect.size,
+                            alpha = 0.8f, style = Stroke(width = swBevel),
+                        )
+                        drawArc(
+                            color = PadInk, startAngle = 0f, sweepAngle = 90f,
+                            useCenter = false, topLeft = arcRect.topLeft, size = arcRect.size,
+                            alpha = 0.25f, style = Stroke(width = swBevel),
+                        )
+                    }
                     // Cross: a plus outline, arm width a third
-                    // of the dish. The centre dimple is a small
-                    // ring (Genesis); Game Gear has none.
+                    // of the dish. Drawn ONCE, one clean stroke
+                    // (v0.3.2: it was drawn twice — a bright
+                    // pass over a dim narrower pass — which
+                    // doubled its edge in the screenshot). The
+                    // centre dimple is a small ring (Genesis);
+                    // Game Gear has none.
                     val a = px / 6f
                     val plus = Path().apply {
                         moveTo(cx - a, 0f)
@@ -265,10 +364,6 @@ fun PadDpad(
                     drawPath(
                         path = plus, color = PadInk,
                         alpha = 0.95f, style = Stroke(width = sw),
-                    )
-                    drawPath(
-                        path = plus, color = PadInk,
-                        alpha = 0.3f, style = Stroke(width = sw * 0.7f),
                     )
                     // Raised arrow triangles at the four arm
                     // tips (Genesis only — Game Gear's cross is
@@ -310,7 +405,7 @@ fun PadDpad(
                         color = PadInk, topLeft = Offset(inset, inset),
                         size = androidx.compose.ui.geometry.Size(px - inset * 2f, px - inset * 2f),
                         cornerRadius = androidx.compose.ui.geometry.CornerRadius(corner * 0.8f, corner * 0.8f),
-                        alpha = 0.3f, style = Stroke(width = sw * 0.7f),
+                        alpha = 0.3f, style = Stroke(width = swInner * 0.7f),
                     )
                     // Four printed arrows (Master System): small
                     // stroked triangles pointing outwards.
@@ -319,9 +414,11 @@ fun PadDpad(
                 }
                 PadControlShape.DISC -> {
                     // Plain round disc (SG-1000 SJ-150): two
-                    // concentric rings, nothing else. A pressed
-                    // direction shows as a thick arc segment on
-                    // that side, sunk inward.
+                    // concentric rings, plus the same lit/shaded
+                    // bevel arcs as the dish and the buttons
+                    // (v0.3.2: it read flatter than the rest).
+                    // A pressed direction shows as a thick arc
+                    // segment on that side, sunk inward.
                     drawCircle(
                         color = PadInk, radius = px / 2f - sw / 2f,
                         center = Offset(cx, cy),
@@ -331,8 +428,28 @@ fun PadDpad(
                     drawCircle(
                         color = PadInk, radius = px / 2f - sw - 4.dp.toPx(),
                         center = Offset(cx, cy),
-                        alpha = 0.3f, style = Stroke(width = sw * 0.7f),
+                        alpha = 0.3f, style = Stroke(width = swInner * 0.7f),
                     )
+                    val rArc = px / 2f - sw
+                    val arcRect = Rect(cx - rArc, cy - rArc, cx + rArc, cy + rArc)
+                    if (anyPressed) {
+                        drawArc(
+                            color = PadInk, startAngle = 0f, sweepAngle = 90f,
+                            useCenter = false, topLeft = arcRect.topLeft, size = arcRect.size,
+                            alpha = 0.8f, style = Stroke(width = swBevel),
+                        )
+                    } else {
+                        drawArc(
+                            color = PadInk, startAngle = 180f, sweepAngle = 90f,
+                            useCenter = false, topLeft = arcRect.topLeft, size = arcRect.size,
+                            alpha = 0.8f, style = Stroke(width = swBevel),
+                        )
+                        drawArc(
+                            color = PadInk, startAngle = 0f, sweepAngle = 90f,
+                            useCenter = false, topLeft = arcRect.topLeft, size = arcRect.size,
+                            alpha = 0.25f, style = Stroke(width = swBevel),
+                        )
+                    }
                     if (pressedMask and InputMap.bit(InputMap.UP) != 0) {
                         drawDiscPressedArc(cx, cy, px, sw, 270f)
                     }

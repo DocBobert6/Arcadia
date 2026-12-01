@@ -413,6 +413,12 @@ private fun SettingsControls(
     var haptics by remember { mutableStateOf(AppSettings.hapticsEnabled(context)) }
     var strength by remember { mutableStateOf(AppSettings.hapticsStrength(context)) }
 
+    // v0.3.2: the per-control preview — one player for the
+    // preview rows below, created from the application
+    // context like the in-game player.
+    val previewPlayer = remember { HapticsPlayer(context.applicationContext) }
+    val previewReady = remember { previewPlayer.canVibrate() }
+
     fun setStrength(value: Int) {
         val v = value.coerceIn(0, 100)
         strength = v
@@ -525,6 +531,67 @@ private fun SettingsControls(
                 "Strength $strength — 50 is Light, the default. 0 is silent.",
                 ink,
             )
+        }
+    }
+    // v0.3.2: per-control haptic preview — tap a row to feel
+    // that control's exact press haptic, without launching a
+    // game. The preview bypasses the master toggle (it tests
+    // the motor and the engine, not the toggle), so if a row
+    // is felt here and the same control is silent in play,
+    // the fault is in the gameplay wiring; if it is silent
+    // here too, the fault is in the engine or the permission.
+    // Pause plays the Master System Pause feel; the rest play
+    // the Genesis feel (D-pad, Save, Load and Menu are the
+    // same on every console).
+    StripedRow {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            ArcadiaHeadline("Try each control", ink, 20)
+            ArcadiaBody(
+                if (previewReady) {
+                    "Vibration ready — tap a row to feel that control's " +
+                        "exact haptic. It plays even while the master " +
+                        "switch above is off, so you can test the motor " +
+                        "itself; gameplay still honours the switch."
+                } else {
+                    "Vibration is not available on this device — no " +
+                        "vibrator, or the VIBRATE permission is missing. " +
+                        "Nothing below will feel anything until that is fixed."
+                },
+                ink,
+            )
+        }
+    }
+    for ((name, control, system) in listOf(
+        Triple("D-pad", HapticControl.DPAD, GameSystem.GENESIS),
+        Triple("A", HapticControl.BUTTON_A, GameSystem.GENESIS),
+        Triple("B", HapticControl.BUTTON_B, GameSystem.GENESIS),
+        Triple("C", HapticControl.BUTTON_C, GameSystem.GENESIS),
+        Triple("X", HapticControl.BUTTON_X, GameSystem.GENESIS),
+        Triple("Y", HapticControl.BUTTON_Y, GameSystem.GENESIS),
+        Triple("Z", HapticControl.BUTTON_Z, GameSystem.GENESIS),
+        Triple("Start", HapticControl.START, GameSystem.GENESIS),
+        Triple("Mode", HapticControl.MODE, GameSystem.GENESIS),
+        Triple("Save", HapticControl.SAVE, GameSystem.GENESIS),
+        Triple("Load", HapticControl.LOAD, GameSystem.GENESIS),
+        Triple("Menu", HapticControl.MENU, GameSystem.GENESIS),
+        Triple("Pause", HapticControl.PAUSE, GameSystem.MASTER_SYSTEM),
+    )) {
+        StripedRow {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    ArcadiaHeadline(name, ink, 20)
+                    ArcadiaBody(describePress(system, control), ArcadiaTokens.Slate, 13)
+                }
+                TextBlade(
+                    "Feel it",
+                    onClick = { previewPlayer.playPreview(system, control) },
+                    enabled = previewReady,
+                )
+            }
         }
     }
     // Per-console override: on, and that console uses its own

@@ -166,15 +166,66 @@ class OverlayGeometryTest {
     }
 
     @Test
+    fun sixButtonRowsFollowTheSameArc() {
+        // v0.3.2: X/Y/Z ride the SAME rising arc as A/B/C —
+        // the top row was flat while the bottom row arced, so
+        // each column's gap differed by the rise. Now X sits
+        // above A, Y above B, Z above C, each clearing its
+        // column by exactly one gap, and the tops rise by the
+        // same rise / rise / 2 steps as the bottom row.
+        val r = byId(ControllerPad.GENESIS_SIX)
+        val rise = ControllerPad.arcRisePx(buttonPx, gapPx)
+        val x = r["x"]!!
+        val y = r["y"]!!
+        val z = r["z"]!!
+        assertEquals(rise, x.top - z.top)
+        assertEquals(rise / 2, y.top - z.top)
+        assertEquals(r["a"]!!.top - gapPx, x.bottom)
+        assertEquals(r["c"]!!.top - gapPx, z.bottom)
+        // Y's bottom clears B by one gap, within the 1px the
+        // integer rise / 2 rounding can cost.
+        val bTop = r["b"]!!.top
+        assertTrue("Y must clear B by a gap", y.bottom <= bTop - gapPx)
+        assertTrue("Y must not clear B by more than a gap + 1px", y.bottom >= bTop - gapPx - 1)
+    }
+
+    @Test
+    fun perControlSizeScalesAboutItsCentre() {
+        // v0.3.2: a group / pair resize scales each control
+        // about its own centre — the centre never moves, so
+        // the relative layout is kept — and the rect stays
+        // clear of the picture and on screen.
+        val base = byId(ControllerPad.GENESIS_SIX)
+        val frame = gameFrameRect(viewW, viewH, 320, 224, true)
+        val layout = OverlayLayout.DEFAULT.withControlSize("b", 1.15f)
+        val edited = editedOverlayRects(viewW, viewH, layout, ControllerPad.GENESIS_SIX, 2.625f)
+            .associate { it.id to it.rect }
+        val before = base["b"]!!
+        val after = edited["b"]!!
+        val beforeCx = (before.left + before.right) / 2
+        val afterCx = (after.left + after.right) / 2
+        val beforeCy = (before.top + before.bottom) / 2
+        val afterCy = (after.top + after.bottom) / 2
+        // Within the 1px the integer rounding of the scaled
+        // rect can cost.
+        assertTrue("resized B must keep its centre x", kotlin.math.abs(afterCx - beforeCx) <= 1)
+        assertTrue("resized B must keep its centre y", kotlin.math.abs(afterCy - beforeCy) <= 1)
+        assertTrue("resized B must be bigger", after.right - after.left > before.right - before.left)
+        assertFalse("resized B overlaps the frame", after.overlaps(frame))
+        assertTrue("resized B off screen", after.left >= 0 && after.top >= 0 && after.right <= viewW && after.bottom <= viewH)
+    }
+
+    @Test
     fun editorCanvasHoldsTheSixButtonPad() {
         // The editor's canvas at the device height: a 64dp top
-        // bar + a 44dp bottom bar leave a 303dp canvas (density
-        // 1.0 here, the test environment). The tallest pad
-        // (Genesis 6-button) must fit that canvas and clear the
+        // bar + an 88dp bottom bar (v0.3.2: selection row +
+        // console row) leave a 259dp canvas (density 1.0 here,
+        // the test environment). The tallest pad (Genesis
+        // 6-button) must fit that canvas and clear the
         // simulated frame — the editor never scrolls, so its
         // content has nowhere to hide.
         val canvasW = 923
-        val canvasH = 303
+        val canvasH = 259
         val pad = ControllerPad.GENESIS_SIX
         val frame = gameFrameRect(canvasW, canvasH, 320, 224, true)
         for (p in controllerButtonRects(canvasW, canvasH, pad, 56, 12, 8)) {

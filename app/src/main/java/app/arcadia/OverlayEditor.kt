@@ -27,9 +27,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Density
@@ -47,11 +50,22 @@ import kotlin.math.roundToInt
  * frame math), the overlay controls sit on top of it exactly
  * as they appear in play, and every control moves by DRAGGING
  * it on this page — no steppers, no sliders for movement.
- * Resize is direct manipulation too: pinch the canvas, or drag
- * the square handle on the selected control. Opacity is the
- * round handle on the selected control, dragged up/down. The
- * page fits the screen with no scrolling: a 64dp top bar, the
- * canvas, a 44dp bottom bar.
+ *
+ * SELECTION (v0.3.2, Robert 2026-12-01 11:06): one control,
+ * a pair, or a whole group. Tap a control to select it alone;
+ * the Actions blade selects all the action buttons as one
+ * group; Pair mode adds a second control to the selection (any
+ * two, resized together). Dragging any selected control moves
+ * the whole selection; the resize and fade handles act on the
+ * whole selection at once. RESIZE IS ONE GESTURE: a single
+ * square handle on the selection's bounding box (or pinch on
+ * the canvas for the whole overlay) — no fiddly per-corner
+ * handles. Opacity is the round handle on the same box.
+ * Per-control sizes and opacities are stored in the layout
+ * (see OverlayLayout), so a group / pair resize or fade
+ * touches only its selection, and play renders it exactly.
+ * The page fits the screen with no scrolling: a 64dp top bar,
+ * the canvas, an 88dp bottom bar (selection row + console row).
  *
  * THEME: the editor is a simulation of the game page, and the
  * game page is black — so this page is dark OLED always
@@ -67,6 +81,37 @@ import kotlin.math.roundToInt
  * per-game override (pause menu → Edit overlay for this game),
  * which overrides the console default for that game only.
  */
+
+/** The action-button group for a pad: every face button
+ *  (A/B/C, X/Y/Z, 1/2) — the group the editor selects as one.
+ *  Start / Mode are not action buttons; they select singly
+ *  or as a pair. */
+fun actionGroupIds(pad: ControllerPad): List<String> = pad.actions.map { it.id }
+
+/** The selection's label for the bottom bar: "Nothing
+ *  selected", "D-pad", "A", "A, B", "Actions (6)". */
+fun selectionLabel(ids: List<String>, pad: ControllerPad): String {
+    if (ids.isEmpty()) return "Nothing selected"
+    if (ids == actionGroupIds(pad)) return "Actions (${ids.size})"
+    return ids.joinToString(", ") { if (it == "dpad") "D-pad" else it.uppercase() }
+}
+
+/** The selection's bounding box (the union of its placed
+ *  rects), or null when nothing is selected. The handles sit
+ *  on this box, not on any one control. */
+fun selectionBBox(placed: List<PlacedControl>, ids: List<String>): OverlayRect? {
+    var box: OverlayRect? = null
+    for (p in placed) {
+        if (p.id !in ids) continue
+        val r = p.rect
+        box = if (box == null) r else OverlayRect(
+            minOf(box.left, r.left), minOf(box.top, r.top),
+            maxOf(box.right, r.right), maxOf(box.bottom, r.bottom),
+        )
+    }
+    return box
+}
+
 @Composable
 fun OverlayEditorScreen(
     initialSystem: GameSystem,
@@ -82,7 +127,11 @@ fun OverlayEditorScreen(
     // (stable), never its value, so a drag is never cancelled
     // by the layout changing under it.
     val working = remember(system, game) { mutableStateOf(loadLayout(system)) }
-    var selectedId by remember(system) { mutableStateOf<String?>(null) }
+    // The selection (stable State objects, same pattern as the
+    // layout — the drag detectors read .value at drag start,
+    // so a selection change never cancels a drag in flight).
+    val selection = remember(system, game) { mutableStateOf<List<String>>(emptyList()) }
+    val pairMode = remember(system) { mutableStateOf(false) }
     val pad = remember(system) { ControllerPad.forSystem(system) }
 
     Column(modifier = Modifier.fillMaxSize().background(ArcadiaTokens.OledBlack)) {
@@ -97,24 +146,28 @@ fun OverlayEditorScreen(
             onReset = {
                 resetLayout(system)
                 working.value = loadLayout(system)
-                selectedId = null
+                selection.value = emptyList()
             },
         )
         EditorCanvas(
             pad = pad,
             system = system,
             working = working,
-            selectedId = selectedId,
-            onSelect = { selectedId = it },
+            selection = selection,
+            pairMode = pairMode,
             modifier = Modifier.weight(1f).fillMaxWidth(),
         )
         EditorBottomBar(
             system = system,
             game = game,
+            pad = pad,
             working = working.value,
+            selection = selection,
+            pairMode = pairMode,
             onSystemChange = { next ->
                 system = next
-                selectedId = null
+                selection.value = emptyList()
+                pairMode.value = false
             },
         )
     }
@@ -144,7 +197,7 @@ private fun EditorTopBar(
                 text = if (game != null) {
                     "For ${game.title} — overrides the ${system.label} default"
                 } else {
-                    "${system.label} default — drag a button to move it"
+                    "${system.label} default — tap to select, drag to move"
                 },
                 color = ArcadiaTokens.MistBlue,
                 fontFamily = ArcadiaFonts.body,
@@ -163,42 +216,86 @@ private fun EditorTopBar(
 private fun EditorBottomBar(
     system: GameSystem,
     game: GameEntry?,
+    pad: ControllerPad,
     working: OverlayLayout,
+    selection: MutableState<List<String>>,
+    pairMode: MutableState<Boolean>,
     onSystemChange: (GameSystem) -> Unit,
 ) {
-    Row(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .height(44.dp)
-            .background(ArcadiaTokens.DarkPanel)
-            .padding(horizontal = 10.dp, vertical = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .height(88.dp)
+            .background(ArcadiaTokens.DarkPanel),
     ) {
-        if (game == null) {
-            // Per-console mode: switch consoles without leaving
-            // the editor. The current console is in the title.
-            for (s in GameSystem.entries) {
-                val label = when (s) {
-                    GameSystem.SG1000 -> "SG-1000"
-                    GameSystem.MASTER_SYSTEM -> "SMS"
-                    GameSystem.GAME_GEAR -> "GG"
-                    GameSystem.GENESIS -> "GENESIS"
-                    GameSystem.SEGA_CD -> "SEGA CD"
-                }
-                TextBlade(label, onClick = { onSystemChange(s) })
-            }
-        } else {
+        // Row 1: the selection — what is selected, the group /
+        // pair / clear controls, and the selection's size and
+        // opacity (the global values when nothing is selected).
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(44.dp)
+                .padding(horizontal = 10.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             ArcadiaBody(
-                "Pinch to resize • Square handle resizes • Round handle fades",
-                ArcadiaTokens.MistBlue, 12,
+                selectionLabel(selection.value, pad),
+                ArcadiaTokens.BoxWhite, 13,
+            )
+            TextBlade("Actions", onClick = { selection.value = actionGroupIds(pad) })
+            TextBlade(
+                if (pairMode.value) "Pair on" else "Pair",
+                onClick = { pairMode.value = !pairMode.value },
+            )
+            TextBlade("Clear", onClick = { selection.value = emptyList() })
+            Spacer(Modifier.weight(1f))
+            val sel = selection.value
+            val sizePct = if (sel.isEmpty()) {
+                (working.scale * 100).toInt()
+            } else {
+                (sel.sumOf { working.controlSizeFactor(it).toDouble() } / sel.size * 100).toInt()
+            }
+            val opPct = if (sel.isEmpty()) {
+                (working.opacity * 100).toInt()
+            } else {
+                (sel.sumOf { working.controlOpacity(it).toDouble() } / sel.size * 100).toInt()
+            }
+            ArcadiaBody(
+                "Size $sizePct% • Opacity $opPct%",
+                ArcadiaTokens.BoxWhite, 13,
             )
         }
-        Spacer(Modifier.weight(1f))
-        ArcadiaBody(
-            "Size ${(working.scale * 100).toInt()}% • Opacity ${(working.opacity * 100).toInt()}%",
-            ArcadiaTokens.BoxWhite, 13,
-        )
+        // Row 2: the console switch (per-console mode) or the
+        // hint (per-game mode).
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(44.dp)
+                .padding(horizontal = 10.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (game == null) {
+                // Per-console mode: switch consoles without leaving
+                // the editor. The current console is in the title.
+                for (s in GameSystem.entries) {
+                    val label = when (s) {
+                        GameSystem.SG1000 -> "SG-1000"
+                        GameSystem.MASTER_SYSTEM -> "SMS"
+                        GameSystem.GAME_GEAR -> "GG"
+                        GameSystem.GENESIS -> "GENESIS"
+                        GameSystem.SEGA_CD -> "SEGA CD"
+                    }
+                    TextBlade(label, onClick = { onSystemChange(s) })
+                }
+            } else {
+                ArcadiaBody(
+                    "Tap to select • Actions selects the group • Pair adds a second • Square handle resizes the selection",
+                    ArcadiaTokens.MistBlue, 12,
+                )
+            }
+        }
     }
 }
 
@@ -212,8 +309,8 @@ private fun EditorCanvas(
     pad: ControllerPad,
     system: GameSystem,
     working: MutableState<OverlayLayout>,
-    selectedId: String?,
-    onSelect: (String) -> Unit,
+    selection: MutableState<List<String>>,
+    pairMode: MutableState<Boolean>,
     modifier: Modifier = Modifier,
 ) {
     val density = LocalDensity.current
@@ -309,50 +406,51 @@ private fun EditorCanvas(
         }
         // The controls, at their edited positions, outline-only
         // like in play (same drawing, non-interactive here — the
-        // wrapper below owns the drag).
+        // wrapper below owns the drag). Each control renders at
+        // its own opacity, so a group fade is visible here.
         for (p in placed) {
             EditorControl(
                 placed = p,
                 pad = pad,
                 working = working,
-                selected = selectedId == p.id,
+                selected = p.id in selection.value,
+                selection = selection,
+                pairMode = pairMode,
                 density = density,
-                onSelect = onSelect,
             )
         }
-        // Handles on the selected control: square = resize,
-        // round = opacity. Both are editor chrome (white
-        // outlines on the dark canvas), not pad buttons.
-        val selected = placed.firstOrNull { it.id == selectedId }
-        if (selected != null) {
+        // ONE resize handle (square) and ONE opacity handle
+        // (round) on the SELECTION's bounding box — one simple
+        // gesture for whatever is selected, applied to
+        // everything in it at once. No per-corner handles.
+        val box = selectionBBox(placed, selection.value)
+        if (box != null) {
             EditorHandle(
-                placed = selected,
+                box = box,
+                ids = selection.value,
                 round = false,
                 density = density,
-                onDrag = { start, acc ->
+                onDrag = { starts, acc ->
                     val factor = 1f + (acc.x - acc.y) / 400f
-                    working.value = working.value.copy(
-                        scale = (start * factor).coerceIn(
-                            OverlayLayout.SCALE_MIN,
-                            OverlayLayout.SCALE_MAX,
-                        ),
-                    ).clamped(pad)
+                    val next = starts.mapValues { (_, start) -> start * factor }
+                    working.value = working.value.withControlSizes(next, pad)
                 },
-                getStart = { working.value.scale },
+                getStarts = {
+                    selection.value.associateWith { working.value.controlSizeFactor(it) }
+                },
             )
             EditorHandle(
-                placed = selected,
+                box = box,
+                ids = selection.value,
                 round = true,
                 density = density,
-                onDrag = { start, acc ->
-                    working.value = working.value.copy(
-                        opacity = (start + -acc.y / 300f).coerceIn(
-                            OverlayLayout.OPACITY_MIN,
-                            OverlayLayout.OPACITY_MAX,
-                        ),
-                    ).clamped(pad)
+                onDrag = { starts, acc ->
+                    val next = starts.mapValues { (_, start) -> start + -acc.y / 300f }
+                    working.value = working.value.withControlOpacities(next, pad)
                 },
-                getStart = { working.value.opacity },
+                getStarts = {
+                    selection.value.associateWith { working.value.controlOpacity(it) }
+                },
             )
         }
     }
@@ -360,8 +458,10 @@ private fun EditorCanvas(
 
 /**
  * One control on the simulated page: drawn exactly as in play
- * (outline-only), moved by dragging it. Tapping (pressing)
- * selects it. The D-pad drags as one cluster.
+ * (outline-only), moved by dragging it. Pressing selects it —
+ * alone, or added to the pair / kept in the group, per the
+ * selection mode — and dragging it moves the whole selection.
+ * The D-pad drags as one cluster.
  */
 @Composable
 private fun EditorControl(
@@ -369,8 +469,9 @@ private fun EditorControl(
     pad: ControllerPad,
     working: MutableState<OverlayLayout>,
     selected: Boolean,
+    selection: MutableState<List<String>>,
+    pairMode: MutableState<Boolean>,
     density: Density,
-    onSelect: (String) -> Unit,
 ) {
     val wDp = with(density) { (placed.rect.right - placed.rect.left).toDp() }
     val hDp = with(density) { (placed.rect.bottom - placed.rect.top).toDp() }
@@ -378,26 +479,52 @@ private fun EditorControl(
         modifier = Modifier
             .offset { IntOffset(placed.rect.left, placed.rect.top) }
             .size(wDp, hDp)
+            .semantics { contentDescription = "Overlay control ${placed.id}" }
+            .graphicsLayer { alpha = working.value.controlOpacity(placed.id) }
             .then(
                 if (!selected) Modifier
                 else Modifier.border(2.dp, ArcadiaTokens.BoxWhite),
             )
             .pointerInput(placed.id, pad) {
                 var acc = Offset.Zero
-                var start = ControlOffset()
+                var movedIds: List<String> = listOf(placed.id)
+                var startOffsets: Map<String, ControlOffset> = emptyMap()
                 detectDragGestures(
                     onDragStart = {
-                        onSelect(placed.id)
-                        start = working.value.controlOffset(placed.id)
+                        // The selection resolves on press, from
+                        // the live State (never a key, so the
+                        // detector is never restarted by the
+                        // selection changing under a drag):
+                        // a member drags its selection; Pair
+                        // mode adds the control (a rolling pair
+                        // of two — the oldest drops out); else
+                        // the control selects alone.
+                        val current = selection.value
+                        val resolved: List<String> = when {
+                            placed.id in current -> current
+                            pairMode.value -> {
+                                val added = current + placed.id
+                                if (added.size <= 2) added else added.drop(1)
+                            }
+                            else -> listOf(placed.id)
+                        }
+                        if (resolved != current) selection.value = resolved
+                        movedIds = resolved
+                        startOffsets = resolved.associateWith {
+                            working.value.controlOffset(it)
+                        }
                         acc = Offset.Zero
                     },
                     onDrag = { _, dragAmount ->
                         acc += dragAmount
-                        val dx = (start.dxDp + acc.x / density.density).roundToInt()
-                        val dy = (start.dyDp + acc.y / density.density).roundToInt()
-                        working.value = working.value.withControlOffset(
-                            placed.id, dx, dy, pad,
-                        )
+                        val next = movedIds.associateWith { id ->
+                            val s = startOffsets[id] ?: ControlOffset()
+                            ControlOffset(
+                                (s.dxDp + acc.x / density.density).roundToInt(),
+                                (s.dyDp + acc.y / density.density).roundToInt(),
+                            )
+                        }
+                        working.value = working.value.withControlOffsets(next, pad)
                     },
                 )
             },
@@ -415,43 +542,47 @@ private fun EditorControl(
 }
 
 /**
- * A direct-manipulation handle on the selected control.
- * Square, bottom-right: drag to resize (scale). Round,
- * bottom-left: drag up/down to fade (opacity). Both are white
- * outlines on the dark canvas — editor chrome, not buttons.
+ * A direct-manipulation handle on the SELECTION's bounding
+ * box. Square, bottom-right: drag to resize the whole
+ * selection (each control scales by its own start × the one
+ * drag factor, so a pair scales together and keeps its
+ * relative layout). Round, bottom-left: drag up/down to fade
+ * the whole selection. Both are white outlines on the dark
+ * canvas — editor chrome, not buttons.
  */
 @Composable
 private fun EditorHandle(
-    placed: PlacedControl,
+    box: OverlayRect,
+    ids: List<String>,
     round: Boolean,
     density: Density,
-    onDrag: (start: Float, acc: Offset) -> Unit,
-    getStart: () -> Float,
+    onDrag: (starts: Map<String, Float>, acc: Offset) -> Unit,
+    getStarts: () -> Map<String, Float>,
 ) {
     val handleDp = 28.dp
     // Square handle bottom-right, round handle bottom-left of
-    // the selected control; half overhanging its corner.
+    // the selection box; half overhanging its corner.
     val xPx = if (round) {
-        placed.rect.left - with(density) { (handleDp / 2).roundToPx() }
+        box.left - with(density) { (handleDp / 2).roundToPx() }
     } else {
-        placed.rect.right - with(density) { (handleDp / 2).roundToPx() }
+        box.right - with(density) { (handleDp / 2).roundToPx() }
     }
-    val yPx = placed.rect.bottom - with(density) { (handleDp / 2).roundToPx() }
+    val yPx = box.bottom - with(density) { (handleDp / 2).roundToPx() }
     Box(
         modifier = Modifier
             .offset { IntOffset(xPx, yPx) }
             .size(handleDp)
-            .pointerInput(placed.id, round) {
+            .pointerInput(ids, round) {
                 var acc = Offset.Zero
-                var start = 0f
+                var starts = emptyMap<String, Float>()
                 detectDragGestures(
                     onDragStart = {
-                        start = getStart()
+                        starts = getStarts()
                         acc = Offset.Zero
                     },
                     onDrag = { _, dragAmount ->
                         acc += dragAmount
-                        onDrag(start, acc)
+                        onDrag(starts, acc)
                     },
                 )
             },
