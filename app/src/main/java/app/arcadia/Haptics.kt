@@ -210,7 +210,9 @@ class HapticsPlayer(private val context: Context) {
         gate.markPlayed()
         try {
             if (Build.VERSION.SDK_INT >= 29 && primitivesSupported(vib, effects)) {
-                val composition = VibrationEffect.Composition()
+                // The Composition constructor is package-private;
+                // startComposition() is the public factory.
+                val composition = VibrationEffect.startComposition()
                 for (e in effects) {
                     val primitive = when (e.kind) {
                         HapticKind.TICK -> VibrationEffect.Composition.PRIMITIVE_TICK
@@ -266,8 +268,11 @@ class HapticsPlayer(private val context: Context) {
             }
         }.filter { it >= 0 }.toIntArray()
         if (wanted.isEmpty()) return false
+        // arePrimitivesSupported returns a boolean[] (one flag
+        // per primitive); areAllPrimitivesSupported is the
+        // Boolean "every one of these is supported" check.
         return try {
-            vib.arePrimitivesSupported(*wanted)
+            vib.areAllPrimitivesSupported(*wanted)
         } catch (_: Exception) {
             false
         }

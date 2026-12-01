@@ -116,7 +116,12 @@ fresh install is needed over v0.2.3 only if the cert differs).
   convergence, white point) — the presets are the researched
   defaults; sliders are for a later pass.
 - The keep-both vs choose-one BlastEm decision — Robert's call
-  after his device test.
+  after his device test. He leans accuracy: if BlastEm proves
+  more accurate on the Pixel 10a (loads, full speed, accurate),
+  it can become the Genesis engine. The toggle + per-game
+  architecture allows that flip on his word — the decision point
+  is the single Cores.effectiveCoreId function, and nothing else
+  hard-wires Genesis Plus GX as the only Genesis path.
 - On-device proof: the feel gate (haptics per control at Light),
   the CRT dither / grille checks, and BlastEm speed on the
   Pixel 10a are all Robert's device checks, not CI's.

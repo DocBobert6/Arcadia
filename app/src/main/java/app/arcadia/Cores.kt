@@ -52,6 +52,17 @@ object Cores {
      * stored choice — is Genesis Plus GX. A game set to BlastEm
      * therefore falls back to GPGX while the toggle is off and
      * picks its choice back up if the toggle returns.
+     *
+     * Robert, 2026-12-01 08:43: the goal is ACCURACY, and he is
+     * open to BlastEm becoming THE Genesis engine — not just an
+     * option — if it proves more accurate on the Pixel 10a
+     * (loads, full speed, accurate; the device gate decides
+     * everything). This function is the single flip point for
+     * that decision: making BlastEm the Genesis default is a
+     * change here (and in the toggle's default), not a rewire —
+     * nothing else in the app hard-wires GPGX as the only
+     * Genesis path. The keep-both vs choose-one call is still
+     * his, after his device test.
      */
     fun effectiveCoreId(
         system: GameSystem,
