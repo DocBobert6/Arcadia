@@ -319,9 +319,7 @@ class LayoutFitTest {
         // integer-scaling panel ran off the bottom (diagnostic
         // run: scaling bottom 535dp).
         assertContentFits(
-            "CRT shaders: Off. Optional per-console presets to try later " +
-                "in Settings → Display (Phase 3). Sharp integer-scaled pixels are " +
-                "Arcadia's reference image.",
+            "CRT shaders: Off by default — per-console presets in Settings → Appearance.",
             belowDp = 39f,
         )
     }

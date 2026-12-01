@@ -138,12 +138,14 @@ object HapticMap {
     /**
      * Guard proof: every single effect is at most 25ms, except
      * the Sega CD disc pair, whose two halves may total more.
-     * Nothing in the map may violate it.
+     * The pair's span is its end time (max of delay + duration
+     * = 30 + 20 = 50ms), not the sum of its parts.
      */
     fun violatesMaxDuration(system: GameSystem, control: HapticControl): Boolean {
         val effects = pressEffects(system, control)
         if (control == HapticControl.DISC) {
-            return effects.sumOf { it.durationMs + it.delayMs } > 60
+            val span = effects.maxOf { it.delayMs + it.durationMs }
+            return span > 60
         }
         return effects.any { it.durationMs > 25 }
     }
