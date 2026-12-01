@@ -25,6 +25,15 @@ object AppSettings {
     private const val KEY_COVERS_FOLDER = "covers-folder-uri"
     private const val KEY_ONBOARDING_STEP = "onboarding-step" // next unfinished step, 0..5; 6 = done
     private const val KEY_ONBOARDING_DONE = "onboarding-done"
+    // Audio (v0.2.1): the three research steps, each its own
+    // toggle in Settings → Audio. The low-pass and the
+    // Butterworth are mutually exclusive (exactly one filter —
+    // Atomic's rule); the setters enforce it, so no caller can
+    // leave both on.
+    private const val KEY_AUDIO_LOWPASS_ENABLED = "audio-lowpass-enabled"
+    private const val KEY_AUDIO_LOWPASS_STRENGTH = "audio-lowpass-strength"
+    private const val KEY_AUDIO_NUKED_ENABLED = "audio-nuked-enabled"
+    private const val KEY_AUDIO_BUTTERWORTH_ENABLED = "audio-butterworth-enabled"
 
     const val THEME_LIGHT = "light"
     const val THEME_DARK = "dark"
@@ -73,6 +82,61 @@ object AppSettings {
 
     fun setHapticsEnabled(context: Context, value: Boolean) {
         prefs(context).edit().putBoolean(KEY_HAPTICS, value).apply()
+    }
+
+    // ------------------------------------------------------------ audio
+
+    /** Core low-pass on Genesis / Master System / Game Gear.
+     *  Default ON at 40% (≈ 6.9 kHz, the Model 1 match). */
+    fun lowpassEnabled(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_AUDIO_LOWPASS_ENABLED, true)
+
+    /**
+     * Turning the low-pass ON turns the Butterworth OFF —
+     * exactly one filter at a time. Turning it off leaves the
+     * Butterworth as it was.
+     */
+    fun setLowpassEnabled(context: Context, value: Boolean) {
+        val edit = prefs(context).edit()
+            .putBoolean(KEY_AUDIO_LOWPASS_ENABLED, value)
+        if (value) edit.putBoolean(KEY_AUDIO_BUTTERWORTH_ENABLED, false)
+        edit.apply()
+    }
+
+    /** Shared strength slider, 5..95. Default 40. */
+    fun lowpassStrength(context: Context): Int =
+        prefs(context).getInt(KEY_AUDIO_LOWPASS_STRENGTH, CoreOptions.FILTER_STRENGTH_DEFAULT)
+            .coerceIn(CoreOptions.FILTER_STRENGTH_MIN, CoreOptions.FILTER_STRENGTH_MAX)
+
+    fun setLowpassStrength(context: Context, value: Int) {
+        prefs(context).edit().putInt(
+            KEY_AUDIO_LOWPASS_STRENGTH,
+            value.coerceIn(CoreOptions.FILTER_STRENGTH_MIN, CoreOptions.FILTER_STRENGTH_MAX),
+        ).apply()
+    }
+
+    /** Nuked YM3438 FM. Default OFF until proven at full speed
+     *  on the Pixel 10a — the device gate is Robert's ear. */
+    fun nukedEnabled(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_AUDIO_NUKED_ENABLED, false)
+
+    fun setNukedEnabled(context: Context, value: Boolean) {
+        prefs(context).edit().putBoolean(KEY_AUDIO_NUKED_ENABLED, value).apply()
+    }
+
+    /** Bridge-side Butterworth low-pass. Default OFF. */
+    fun butterworthEnabled(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_AUDIO_BUTTERWORTH_ENABLED, false)
+
+    /**
+     * Turning the Butterworth ON turns the core low-pass OFF —
+     * the Butterworth REPLACES it, never stacks on it.
+     */
+    fun setButterworthEnabled(context: Context, value: Boolean) {
+        val edit = prefs(context).edit()
+            .putBoolean(KEY_AUDIO_BUTTERWORTH_ENABLED, value)
+        if (value) edit.putBoolean(KEY_AUDIO_LOWPASS_ENABLED, false)
+        edit.apply()
     }
 
     fun primaryInput(context: Context): String =

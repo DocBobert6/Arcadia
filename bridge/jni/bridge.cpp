@@ -17,6 +17,7 @@
  * an AudioTrack. Input: a single joypad bitmask, set from Kotlin.
  */
 #include <android/log.h>
+#include <atomic>
 #include <dlfcn.h>
 #include <jni.h>
 #include <pthread.h>
@@ -27,6 +28,7 @@
 #include <string>
 #include <vector>
 
+#include "butterworth.h"
 #include "libretro_min.h"
 #include "var_parse.h"
 
@@ -131,6 +133,24 @@ const size_t kAudioCap = 1 << 16;
 int16_t g_audio[kAudioCap];
 size_t g_audio_head = 0, g_audio_tail = 0;
 pthread_mutex_t g_audio_mutex = PTHREAD_MUTEX_INITIALIZER;
+
+/* --- bridge-side Butterworth low-pass (v0.2.1) ---
+ * The alternative to the core's one-pole low-pass: exactly one
+ * filter at a time, never stacked. When enabled, the core filter
+ * is set to "disabled" (see CoreOptions.audioOptions) and this
+ * 2nd-order Butterworth shapes the mixed output here, in the
+ * audio batch callback, before the samples reach the ring
+ * buffer. One filter instance per channel; the state lives only
+ * in the callback (called from the render thread during
+ * retro_run), so no lock guards the state itself — the atomics
+ * carry the settings, and g_bw_reset tells the callback to
+ * clear the delay lines (a stale state would click on
+ * enable/disable or on a cutoff change). Coefficient updates
+ * happen under g_audio_mutex, which the callback holds while
+ * filtering, so a reconfigure can never tear mid-batch. */
+std::atomic<bool> g_bw_enabled{false};
+std::atomic<bool> g_bw_reset{false};
+ButterworthLowPass g_bw_left, g_bw_right;
 
 /* --- input --- */
 volatile uint32_t g_input_mask = 0;
@@ -261,10 +281,24 @@ void video_callback(const void *data, unsigned width, unsigned height, size_t pi
 size_t audio_batch_callback(const int16_t *data, size_t frames) {
     if (!data || frames == 0) return 0;
     pthread_mutex_lock(&g_audio_mutex);
+    if (g_bw_reset.exchange(false)) {
+        g_bw_left.reset();
+        g_bw_right.reset();
+    }
+    const bool filter = g_bw_enabled.load();
     for (size_t i = 0; i < frames * 2; i++) {
         size_t next = (g_audio_head + 1) % kAudioCap;
         if (next == g_audio_tail) break;  // full: drop, never block the core
-        g_audio[g_audio_head] = data[i];
+        int16_t s = data[i];
+        if (filter) {
+            // Stereo interleaved: even index = left, odd = right.
+            float f = (i & 1) ? g_bw_right.process((float)s)
+                              : g_bw_left.process((float)s);
+            if (f > 32767.0f) f = 32767.0f;
+            if (f < -32768.0f) f = -32768.0f;
+            s = (int16_t)f;
+        }
+        g_audio[g_audio_head] = s;
         g_audio_head = next;
     }
     pthread_mutex_unlock(&g_audio_mutex);
@@ -492,6 +526,27 @@ Java_app_arcadia_Bridge_nativeSetOption(JNIEnv *env, jobject /* thiz */,
     if (v) env->ReleaseStringUTFChars(value, v);
 }
 
+/* v0.2.1: bridge-side Butterworth low-pass. [enabled] turns the
+ * filter on/off; [cutoffHz] is the slider-mapped cutoff
+ * (CoreOptions.butterworthCutoffHz — 40% is 10 kHz);
+ * [sampleRateHz] is the session's rate from AV info. The core
+ * filter is disabled whenever this is on (CoreOptions), so the
+ * two never stack. Reconfigure under the audio mutex: the
+ * callback holds it while filtering. */
+JNIEXPORT void JNICALL
+Java_app_arcadia_Bridge_nativeSetButterworth(JNIEnv *, jobject /* thiz */,
+                                            jboolean enabled, jint cutoffHz,
+                                            jint sampleRateHz) {
+    pthread_mutex_lock(&g_audio_mutex);
+    const double cutoff = cutoffHz > 0 ? (double)cutoffHz : 10000.0;
+    const double rate = sampleRateHz > 0 ? (double)sampleRateHz : 44100.0;
+    g_bw_left.configure(rate, cutoff);
+    g_bw_right.configure(rate, cutoff);
+    g_bw_enabled.store(enabled == JNI_TRUE);
+    g_bw_reset.store(true);
+    pthread_mutex_unlock(&g_audio_mutex);
+}
+
 JNIEXPORT jlong JNICALL
 Java_app_arcadia_Bridge_nativeSerializeSize(JNIEnv *, jobject /* thiz */) {
     if (!g_core) return 0;
@@ -572,6 +627,8 @@ Java_app_arcadia_Bridge_nativeDeinit(JNIEnv *, jobject /* thiz */) {
     clear_core_pointers();
     g_var_defaults.clear();
     g_var_overrides.clear();
+    g_bw_enabled.store(false);
+    g_bw_reset.store(true);
     g_frame_new = false;
     pthread_mutex_lock(&g_audio_mutex);
     g_audio_head = g_audio_tail = 0;

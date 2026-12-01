@@ -68,6 +68,27 @@ class GameSession(
             return false
         }
         for ((key, value) in CoreOptions.DEFAULTS) Bridge.nativeSetOption(key, value)
+        // v0.2.1 audio: the three research steps, each behind its
+        // own toggle in Settings → Audio. Applied at session
+        // start — Settings is not reachable while a game is
+        // running, so these take effect on the next launch.
+        // The bridge already signals GET_VARIABLE_UPDATE on every
+        // nativeSetOption, so a live re-apply would reach the
+        // core on the next frame; there is simply no UI path for
+        // it mid-game yet. The core filter is the GX one-pole
+        // (low-pass + range); Nuked YM3438 is the FM chip
+        // (independent of the filter — different stages); the
+        // Butterworth is bridge-side and replaces the core
+        // filter, never stacks. Sega CD is never filtered
+        // (CD-DA is mastered audio) — see CoreOptions.
+        val strength = AppSettings.lowpassStrength(context)
+        for ((key, value) in CoreOptions.audioOptions(
+            entry.system,
+            AppSettings.lowpassEnabled(context),
+            strength,
+            AppSettings.nukedEnabled(context),
+            AppSettings.butterworthEnabled(context),
+        )) Bridge.nativeSetOption(key, value)
         // Wedge instrumentation (v0.1.2 diagnosis): the staged
         // ROM's size + SHA-256 at load, so a wedge can be tied to
         // the exact file the core was running. v0.1.6: the same
@@ -93,6 +114,23 @@ class GameSession(
             fpsMilli = av[4].takeIf { it > 0 } ?: 60000
             sampleRate = av[5].takeIf { it > 0 } ?: 44100
         }
+        // v0.2.1: bridge-side Butterworth, set once the session
+        // rate is known. Off for Sega CD (CoreOptions
+        // .butterworthActive) and off whenever the core low-pass
+        // is the active filter — the two never stack.
+        Bridge.nativeSetButterworth(
+            CoreOptions.butterworthActive(
+                entry.system, AppSettings.butterworthEnabled(context),
+            ),
+            CoreOptions.butterworthCutoffHz(strength),
+            sampleRate,
+        )
+        DiagnosticsCapture.logI(
+            "audio lowpass=${AppSettings.lowpassEnabled(context)} " +
+                "strength=$strength nuked=${AppSettings.nukedEnabled(context)} " +
+                "butterworth=${AppSettings.butterworthEnabled(context)} " +
+                "system=${entry.system} sampleRate=$sampleRate",
+        )
         restoreMemory()
         running = true
         startAudio()

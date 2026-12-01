@@ -140,7 +140,7 @@ jobs:
           NM="$ANDROID_HOME/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm"
           "$NM" -D "$BRIDGE" > "$RUNNER_TEMP/bridge-exports.txt"
           # Every JNI entry point the Kotlin Bridge object declares.
-          for sym in Java_app_arcadia_Bridge_nativeInit Java_app_arcadia_Bridge_nativeLoadGame Java_app_arcadia_Bridge_nativeGetAvInfo Java_app_arcadia_Bridge_nativeRunFrame Java_app_arcadia_Bridge_nativeGetFrame Java_app_arcadia_Bridge_nativeReadAudio Java_app_arcadia_Bridge_nativeSetInput Java_app_arcadia_Bridge_nativeSetOption Java_app_arcadia_Bridge_nativeSerializeSize Java_app_arcadia_Bridge_nativeSerialize Java_app_arcadia_Bridge_nativeUnserialize Java_app_arcadia_Bridge_nativeMemorySize Java_app_arcadia_Bridge_nativeReadMemory Java_app_arcadia_Bridge_nativeWriteMemory Java_app_arcadia_Bridge_nativeReset Java_app_arcadia_Bridge_nativeUnloadGame Java_app_arcadia_Bridge_nativeDeinit Java_app_arcadia_Bridge_nativeLastError; do
+          for sym in Java_app_arcadia_Bridge_nativeInit Java_app_arcadia_Bridge_nativeLoadGame Java_app_arcadia_Bridge_nativeGetAvInfo Java_app_arcadia_Bridge_nativeRunFrame Java_app_arcadia_Bridge_nativeGetFrame Java_app_arcadia_Bridge_nativeReadAudio Java_app_arcadia_Bridge_nativeSetInput Java_app_arcadia_Bridge_nativeSetOption Java_app_arcadia_Bridge_nativeSetButterworth Java_app_arcadia_Bridge_nativeSerializeSize Java_app_arcadia_Bridge_nativeSerialize Java_app_arcadia_Bridge_nativeUnserialize Java_app_arcadia_Bridge_nativeMemorySize Java_app_arcadia_Bridge_nativeReadMemory Java_app_arcadia_Bridge_nativeWriteMemory Java_app_arcadia_Bridge_nativeReset Java_app_arcadia_Bridge_nativeUnloadGame Java_app_arcadia_Bridge_nativeDeinit Java_app_arcadia_Bridge_nativeLastError; do
             grep -q " $sym$" "$RUNNER_TEMP/bridge-exports.txt" || {
               echo "missing JNI export: $sym"
               cat "$RUNNER_TEMP/bridge-exports.txt"
@@ -178,6 +178,17 @@ jobs:
           # header) and passes against the fixed one.
           g++ -std=c++17 -Wall -Wextra -I bridge/jni bridge/jni/tests/var_parse_test.cpp -o /tmp/var_parse_test
           /tmp/var_parse_test
+
+      - name: Test Butterworth low-pass (host spectral proof)
+        run: |
+          set -euo pipefail
+          # v0.2.1: the bridge-side Butterworth is proved on the
+          # host before it ships — passband near 0 dB, 15 kHz well
+          # down at a 10 kHz cutoff — as Atomic's DSP was. The
+          # test fails if the coefficients are the one-pole's, if
+          # b/a are swapped, or if Q is not Butterworth.
+          g++ -std=c++17 -Wall -Wextra -I bridge/jni bridge/jni/tests/butterworth_test.cpp -o /tmp/butterworth_test
+          /tmp/butterworth_test
 
       - name: Stage native libraries into the APK
         run: |
@@ -297,8 +308,8 @@ jobs:
           AAPT=$(ls "$ANDROID_HOME/build-tools/"*/aapt2 | sort -V | tail -1)
           BADGING=$("$AAPT" dump badging "$APK" | head -1)
           echo "$BADGING"
-          echo "$BADGING" | grep -q "name='app.arcadia' versionCode='8' versionName='0.2.0'" || {
-            echo "APK is not app.arcadia 0.2.0/code 8: $BADGING"
+          echo "$BADGING" | grep -q "name='app.arcadia' versionCode='9' versionName='0.2.1'" || {
+            echo "APK is not app.arcadia 0.2.1/code 9: $BADGING"
             exit 1
           }
 
@@ -370,7 +381,7 @@ jobs:
             echo ""
             echo "- Tag $TAG, commit $GITHUB_SHA; workflow run $GITHUB_RUN_ID."
             echo "- Debug-signed APK (CI debug key): $APK, $SIZE bytes, SHA-256: \`$SHA256\`."
-            echo "- Verified by the build job: dex register guard, manifest-to-dex resolution, landscape lock, package app.arcadia 0.2.0 / code 8, core-load gates (extractNativeLibs=true, core in APK under a lib-prefixed name, absolute-path dlopen in bridge, no unprefixed .so under lib/)."
+            echo "- Verified by the build job: dex register guard, manifest-to-dex resolution, landscape lock, package app.arcadia 0.2.1 / code 9, core-load gates (extractNativeLibs=true, core in APK under a lib-prefixed name, absolute-path dlopen in bridge, no unprefixed .so under lib/)."
           } > release-notes-final.md
           if gh release view "$TAG" >/dev/null 2>&1; then
             echo "release $TAG already exists — refreshing its notes and uploading the asset"

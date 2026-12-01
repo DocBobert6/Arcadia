@@ -36,9 +36,10 @@ import org.json.JSONObject
 /**
  * Settings (Phase 2): one hub page listing every section, each
  * opening its own full screen — Appearance, Library, BIOS,
- * Controls, Cores, Backup, About, Diagnostics and Developer,
- * Help. Every screen reachable, no dead ends, all in ArcadiaUI
- * with the status-bar insets from the v0.1.2 fold-in kept.
+ * Controls, Audio (v0.2.1), Cores, Backup, About, Diagnostics
+ * and Developer, Help. Every screen reachable, no dead ends, all
+ * in ArcadiaUI with the status-bar insets from the v0.1.2 fold-in
+ * kept.
  *
  * The BIOS page and onboarding Step 3 share one importer
  * ([BiosImporter]); the diagnostics capture from v0.1.6/0.1.7
@@ -84,6 +85,7 @@ fun SettingsScreen(
                 SettingsPage.LIBRARY -> SettingsLibrary(ink) { page = SettingsPage.MAIN }
                 SettingsPage.BIOS -> SettingsBios(ink) { page = SettingsPage.MAIN }
                 SettingsPage.CONTROLS -> SettingsControls(ink) { page = SettingsPage.MAIN }
+                SettingsPage.AUDIO -> SettingsAudio(ink) { page = SettingsPage.MAIN }
                 SettingsPage.CORES -> SettingsCores(ink) { page = SettingsPage.MAIN }
                 SettingsPage.BACKUP -> SettingsBackup(ink) { page = SettingsPage.MAIN }
                 SettingsPage.ABOUT -> SettingsAbout(ink) { page = SettingsPage.MAIN }
@@ -95,7 +97,7 @@ fun SettingsScreen(
 }
 
 private enum class SettingsPage {
-    MAIN, APPEARANCE, LIBRARY, BIOS, CONTROLS, CORES, BACKUP, ABOUT, DIAGNOSTICS, HELP
+    MAIN, APPEARANCE, LIBRARY, BIOS, CONTROLS, AUDIO, CORES, BACKUP, ABOUT, DIAGNOSTICS, HELP
 }
 
 @Composable
@@ -124,15 +126,16 @@ private fun SettingsHub(ink: Color, onOpen: (SettingsPage) -> Unit) {
     CheckerStrip()
     Spacer(Modifier.height(6.dp))
     StripedRow {
-        ArcadiaHeadline("Arcadia 0.2.0", ink, 20)
+        ArcadiaHeadline("Arcadia 0.2.1", ink, 20)
     }
     HubRow("Appearance", "Theme, display, CRT shaders", ink) { onOpen(SettingsPage.APPEARANCE) }
     HubRow("Library", "Games folder, covers folder, art cache", ink) { onOpen(SettingsPage.LIBRARY) }
     HubRow("BIOS — Sega CD", "Import BIOS files, per-system status", ink) { onOpen(SettingsPage.BIOS) }
     HubRow("Controls", "Primary input, overlay, haptics", ink) { onOpen(SettingsPage.CONTROLS) }
+    HubRow("Audio", "Low-pass, Nuked FM, Butterworth filters", ink) { onOpen(SettingsPage.AUDIO) }
     HubRow("Cores", "Genesis Plus GX info", ink) { onOpen(SettingsPage.CORES) }
     HubRow("Backup", "What is kept, export settings", ink) { onOpen(SettingsPage.BACKUP) }
-    HubRow("About", "Arcadia 0.2.0, licences, trademark", ink) { onOpen(SettingsPage.ABOUT) }
+    HubRow("About", "Arcadia 0.2.1, licences, trademark", ink) { onOpen(SettingsPage.ABOUT) }
     HubRow("Diagnostics", "Library scan, diagnostics capture", ink) { onOpen(SettingsPage.DIAGNOSTICS) }
     HubRow("Help", "Run setup again", ink) { onOpen(SettingsPage.HELP) }
 }
@@ -383,6 +386,171 @@ private fun SettingsControls(ink: Color, onBack: () -> Unit) {
     BackBlade(onBack)
 }
 
+/** Hz as "6.9 kHz" below 10 kHz, "10 kHz" at and above. */
+private fun formatKhz(hz: Int): String {
+    val khz = hz / 1000.0
+    return if (khz < 10) "%.1f kHz".format(khz) else "${khz.toInt()} kHz"
+}
+
+/**
+ * Audio (v0.2.1): the three research steps, each its own toggle.
+ * Exactly one filter at a time — turning the Butterworth on
+ * turns the core low-pass off, and vice versa (the setters
+ * enforce it; the UI mirrors it). The low-pass combines freely
+ * with Nuked (different stages: Nuked is the FM emulation, the
+ * filter shapes the mixed output). Sega CD games always play
+ * unfiltered — CD-DA is mastered recorded audio.
+ *
+ * Settings is not reachable while a game is running, so these
+ * take effect the next time a game is launched.
+ */
+@Composable
+private fun SettingsAudio(ink: Color, onBack: () -> Unit) {
+    val context = LocalContext.current
+    var lowpass by remember { mutableStateOf(AppSettings.lowpassEnabled(context)) }
+    var strength by remember { mutableStateOf(AppSettings.lowpassStrength(context)) }
+    var nuked by remember { mutableStateOf(AppSettings.nukedEnabled(context)) }
+    var butterworth by remember { mutableStateOf(AppSettings.butterworthEnabled(context)) }
+
+    fun setStrength(value: Int) {
+        val v = value.coerceIn(
+            CoreOptions.FILTER_STRENGTH_MIN, CoreOptions.FILTER_STRENGTH_MAX,
+        )
+        strength = v
+        AppSettings.setLowpassStrength(context, v)
+    }
+
+    val activeFilter = when {
+        butterworth -> "Active filter: Butterworth — " +
+            "${formatKhz(CoreOptions.butterworthCutoffHz(strength))} cutoff"
+        lowpass -> "Active filter: core low-pass — $strength% " +
+            "(≈ ${formatKhz(CoreOptions.lowpassApproxCutoffHz(strength))})"
+        else -> "Active filter: off — raw core output"
+    }
+
+    SettingsHeading("Audio", ink)
+    StripedRow {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            ArcadiaBody(
+                "Changes take effect the next time you launch a game.",
+                ink,
+            )
+            ArcadiaBody(activeFilter, ArcadiaTokens.SegaBlue)
+        }
+    }
+    StripedRow {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                ArcadiaHeadline("Core low-pass filter", ink, 20)
+                ArcadiaBody(
+                    "The Genesis Plus GX one-pole low-pass (6 dB/octave) on the " +
+                        "mixed output. Default on, 40% (≈ 6.9 kHz) — the Model 1 " +
+                        "sound. Higher % = duller; 60% (≈ 3.7 kHz) is genuinely " +
+                        "muffled. Sega CD games always play unfiltered.",
+                    ArcadiaTokens.Slate, 13,
+                )
+            }
+            BladeSwitch(checked = lowpass, onToggle = {
+                lowpass = it
+                AppSettings.setLowpassEnabled(context, it)
+                if (it) butterworth = false
+            })
+        }
+    }
+    StripedRow {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                ArcadiaHeadline("Nuked YM3438 FM", ink, 20)
+                ArcadiaBody(
+                    "Cycle-accurate FM chip emulation (the YM3438 from later " +
+                        "Mega Drives) instead of the MAME YM2612. Same music, " +
+                        "more accurate — but it costs more CPU, so it stays off " +
+                        "until it proves itself at full speed on your phone. " +
+                        "Combines with either filter.",
+                    ArcadiaTokens.Slate, 13,
+                )
+            }
+            BladeSwitch(checked = nuked, onToggle = {
+                nuked = it
+                AppSettings.setNukedEnabled(context, it)
+            })
+        }
+    }
+    StripedRow {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                ArcadiaHeadline("Butterworth low-pass", ink, 20)
+                ArcadiaBody(
+                    "A 2nd-order Butterworth low-pass in Arcadia's audio bridge — " +
+                        "an alternative to the core's one-pole, never both at once. " +
+                        "Turning this on turns the core low-pass off. The strength " +
+                        "slider below becomes its cutoff (40 → 10.0 kHz).",
+                    ArcadiaTokens.Slate, 13,
+                )
+            }
+            BladeSwitch(checked = butterworth, onToggle = {
+                butterworth = it
+                AppSettings.setButterworthEnabled(context, it)
+                if (it) lowpass = false
+            })
+        }
+    }
+    StripedRow {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            ArcadiaHeadline("Strength", ink, 20)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TextBlade(
+                    "-",
+                    onClick = { setStrength(strength - 5) },
+                    enabled = lowpass || butterworth,
+                )
+                BladeSlider(
+                    value = strength,
+                    range = CoreOptions.FILTER_STRENGTH_MIN..CoreOptions.FILTER_STRENGTH_MAX,
+                    onValueChange = { setStrength(it) },
+                    modifier = Modifier.weight(1f),
+                    enabled = lowpass || butterworth,
+                )
+                TextBlade(
+                    "+",
+                    onClick = { setStrength(strength + 5) },
+                    enabled = lowpass || butterworth,
+                )
+            }
+            ArcadiaBody(
+                when {
+                    butterworth -> "Cutoff ${formatKhz(CoreOptions.butterworthCutoffHz(strength))} " +
+                        "— the slider sets the Butterworth cutoff (40 → 10.0 kHz). " +
+                        "Lower = duller."
+                    lowpass -> "Strength $strength% — ≈ " +
+                        "${formatKhz(CoreOptions.lowpassApproxCutoffHz(strength))} cutoff. " +
+                        "Higher % = duller."
+                    else -> "Slider idle — turn a filter on to use it."
+                },
+                ink,
+            )
+        }
+    }
+    Spacer(Modifier.height(8.dp))
+    BackBlade(onBack)
+}
+
 @Composable
 private fun SettingsCores(ink: Color, onBack: () -> Unit) {
     SettingsHeading("Cores", ink)
@@ -429,6 +597,10 @@ private fun SettingsBackup(ink: Color, onBack: () -> Unit) {
                 put("hapticsEnabled", AppSettings.hapticsEnabled(context))
                 put("primaryInput", AppSettings.primaryInput(context))
                 put("artSource", AppSettings.artSource(context))
+                put("audioLowpassEnabled", AppSettings.lowpassEnabled(context))
+                put("audioLowpassStrength", AppSettings.lowpassStrength(context))
+                put("audioNukedEnabled", AppSettings.nukedEnabled(context))
+                put("audioButterworthEnabled", AppSettings.butterworthEnabled(context))
                 put("onboardingDone", AppSettings.onboardingDone(context))
             }
             context.contentResolver.openOutputStream(uri)?.use { out ->
@@ -473,7 +645,7 @@ private fun SettingsAbout(ink: Color, onBack: () -> Unit) {
     SettingsHeading("About", ink)
     StripedRow {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            ArcadiaHeadline("Arcadia 0.2.0", ink, 20)
+            ArcadiaHeadline("Arcadia 0.2.1", ink, 20)
             ArcadiaBody(
                 "Arcadia is unofficial and is not affiliated with or endorsed by Sega. " +
                     "Sega, Genesis, Mega Drive, Master System, Game Gear, Sega CD and " +

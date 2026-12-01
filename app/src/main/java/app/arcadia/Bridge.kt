@@ -72,6 +72,15 @@ object Bridge {
     external fun nativeReadAudio(buf: ShortArray, length: Int): Int
     external fun nativeSetInput(mask: Int)
     external fun nativeSetOption(key: String, value: String)
+    /**
+     * Bridge-side Butterworth low-pass (v0.2.1): the alternative
+     * to the core's one-pole filter, never stacked with it. The
+     * core filter is set to "disabled" whenever this is on (see
+     * CoreOptions.audioOptions). [cutoffHz] is the slider-mapped
+     * cutoff (CoreOptions.butterworthCutoffHz); [sampleRateHz]
+     * is the session's rate from AV info.
+     */
+    external fun nativeSetButterworth(enabled: Boolean, cutoffHz: Int, sampleRateHz: Int)
     external fun nativeSerializeSize(): Long
     external fun nativeSerialize(): ByteArray?
     external fun nativeUnserialize(data: ByteArray): Boolean

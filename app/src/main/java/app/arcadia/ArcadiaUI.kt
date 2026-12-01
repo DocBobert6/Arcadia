@@ -8,6 +8,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -15,12 +17,17 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -31,8 +38,11 @@ import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
@@ -41,9 +51,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.roundToInt
 
 /**
  * ArcadiaUI — Arcadia's own design system (Phase 1.5).
@@ -362,6 +374,90 @@ fun BladeSwitch(
                 .size(width = 24.dp, height = 20.dp)
                 .clip(ArcadiaBladeShape)
                 .background(ArcadiaTokens.BoxWhite),
+        )
+    }
+}
+
+/**
+ * A blade slider: a square Sega-blue thumb on a flat track,
+ * tap-to-set or drag. Foundation primitives only — no M3
+ * Slider anywhere in Arcadia. The thumb is square, never a
+ * pill; the track never rounds. [value] is clamped to [range]
+ * by the caller; the thumb travels the full track width minus
+ * its own size so it never overflows the ends. Disabled: slate
+ * track and thumb, gestures ignored.
+ */
+@Composable
+fun BladeSlider(
+    value: Int,
+    range: IntRange,
+    onValueChange: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) {
+    val density = LocalDensity.current
+    val thumbPx = with(density) { 20.dp.toPx() }
+    var widthPx by remember { mutableStateOf(0) }
+    val span = (range.last - range.first).coerceAtLeast(1)
+    val fraction = ((value - range.first).toFloat() / span).coerceIn(0f, 1f)
+    fun valueFromX(x: Float): Int {
+        if (widthPx <= 0) return value
+        val travel = (widthPx - thumbPx).coerceAtLeast(1f)
+        val f = ((x - thumbPx / 2f) / travel).coerceIn(0f, 1f)
+        return (range.first + (f * span).roundToInt())
+            .coerceIn(range.first, range.last)
+    }
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(28.dp)
+            .onSizeChanged { widthPx = it.width }
+            .pointerInput(widthPx, range, enabled) {
+                if (!enabled) return@pointerInput
+                detectTapGestures { offset -> onValueChange(valueFromX(offset.x)) }
+            }
+            .pointerInput(widthPx, range, enabled) {
+                if (!enabled) return@pointerInput
+                detectDragGestures { change, _ ->
+                    onValueChange(valueFromX(change.position.x))
+                }
+            },
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        // Track.
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(8.dp)
+                .background(
+                    if (enabled) ArcadiaTokens.IceBlue else ArcadiaTokens.Slate,
+                ),
+        )
+        // Filled portion, up to the thumb centre.
+        Box(
+            modifier = Modifier
+                .width(
+                    with(density) {
+                        (thumbPx / 2f + fraction * (widthPx - thumbPx).coerceAtLeast(0f))
+                            .toDp()
+                    },
+                )
+                .height(8.dp)
+                .background(
+                    if (enabled) ArcadiaTokens.SegaBlue else ArcadiaTokens.Slate,
+                ),
+        )
+        // Square thumb.
+        Box(
+            modifier = Modifier
+                .offset {
+                    val travel = (widthPx - thumbPx).coerceAtLeast(0f)
+                    IntOffset((fraction * travel).roundToInt(), 0)
+                }
+                .size(20.dp)
+                .background(
+                    if (enabled) ArcadiaTokens.SegaBlue else ArcadiaTokens.Slate,
+                ),
         )
     }
 }
