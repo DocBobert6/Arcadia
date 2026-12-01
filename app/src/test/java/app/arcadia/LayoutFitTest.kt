@@ -17,6 +17,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -59,19 +60,35 @@ import org.robolectric.annotation.Config
  * 383dp (= 395 - 12 outer padding) and LOAD STATE / Quit both
  * read exactly 375dp (= 395 - 20 blade padding) — clamp
  * signatures, not true bottoms. The test Box is therefore
- * 923x700dp (requiredSize, so it is not itself clamped by the
- * window) and the budget is applied only by the assertion
- * (bottom <= 395dp). A screen that fits measures its natural
- * bottom; a screen that overflows measures past 395 and fails.
+ * 923x711dp (requiredSize) and the test window is 923x711dp
+ * too (qualifiers w923dp-h711dp): a Box taller than its window
+ * is CENTERED in it, shifting every measurement by
+ * -(box-window)/2 (a 700dp Box in a 411dp window shifted
+ * everything by exactly -144.5dp, confirmed by three anchors
+ * plus the marker), so Box and window are the same height and
+ * the offset is zero. The budget is applied only by the
+ * assertion (bottom <= 395dp). A screen that fits measures
+ * its natural bottom; a screen that overflows measures past
+ * 395 and fails.
  *
- * TILE +43 SOLVED (baseline run): the old tile decomposes
- * exactly as stripe 45 + art 210 + ridges 27 + title 47 =
- * 329dp — both text rows measure ~35dp in the test
- * environment against ~13-14dp on the device (Barlow
- * Condensed, 1 line). The +43 is test-environment text
- * inflation, not device reality; diagnosticTextMetrics below
- * pins down whether it is fontScale or the fallback font, so
- * the fixed tile's budget is set from truth, not arithmetic.
+ * ENVIRONMENT TRUTH (measured, not assumed): Robolectric's
+ * window has NO status inset (statusBarsPadding = 0 — the
+ * headline/resume anchors reconcile with S = 0, not 32), its
+ * density is 1.0 and fontScale is 1.0, and — the big one —
+ * EVERY text line measures a constant 35px in this
+ * environment, regardless of font size (13sp, 14sp and 36sp
+ * all read 35.0dp). That is a Robolectric text-stack quirk,
+ * not device reality (on the Pixel the lines are 13/14/19/
+ * 34dp as designed). It explains the tile +43 exactly
+ * (stripe 45 = 35 + 10 padding, title 47 = 35 + 12) and it
+ * makes this test STRICTER than the device by ~15dp per
+ * button and ~22dp per body line — a test pass here is a
+ * device pass with margin, but a test fail here does not by
+ * itself prove a device fail. diagnosticFontComparison below
+ * pins down whether the 35px constant is the custom Barlow
+ * font failing to load or the whole text stack, which decides
+ * whether the test can be made faithful or the tile/blade
+ * budgets must be set from the inflated model.
  *
  * MEASUREMENT — read this before trusting any number here.
  * `boundsInRoot` CLIPS: the AndroidX SemanticsNode docs say
@@ -114,7 +131,7 @@ import org.robolectric.annotation.Config
  * is NOT this proof; the measured bottoms are.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "w923dp-h411dp")
+@Config(sdk = [35], qualifiers = "w923dp-h711dp")
 class LayoutFitTest {
 
     @get:Rule
@@ -128,10 +145,11 @@ class LayoutFitTest {
          *  tall; the screens' own statusBarsPadding accounts
          *  for the status bar inside it, as on device. */
         const val FIT_BUDGET_DP = 395f
-        /** Test Box height: taller than any content (see the
-         *  header — a budget-tall Box clamps overflowing
-         *  children instead of measuring them). */
-        const val DEVICE_BOX_HEIGHT_DP = 700f
+        /** Test Box height: same as the test window (see the
+         *  header — a Box taller than its window is centered,
+         *  shifting every measurement; a budget-tall Box clamps
+         *  overflowing children instead of measuring them). */
+        const val DEVICE_BOX_HEIGHT_DP = 711f
         /** Shelf tile budget: the shelf strip is ~217dp tall in
          *  the compacted library (measured from the device
          *  screenshot: shelf top ~195dp, caption top ~385dp,
@@ -193,9 +211,10 @@ class LayoutFitTest {
     @Test
     fun diagnosticBoundsAreNotClipped() {
         // Control experiment: a marker laid out 400dp down
-        // inside the 700dp device box must MEASURE at ~413dp
-        // bottom. If the measurement were clipped to the root,
-        // it would measure 411dp (the window) — and every fit
+        // inside the 711dp device box must MEASURE at ~435dp
+        // bottom (400 + the environment's 35px text line — see
+        // the header). If the measurement were clipped to the
+        // root, it would measure 711dp — and every fit
         // assertion in this file would be vacuous.
         deviceBox {
             Column {
@@ -206,8 +225,62 @@ class LayoutFitTest {
         val bottom = maxBottomDp("MARKER")
         assertTrue(
             "DIAGNOSTIC bounds clipped: MARKER bottom measured " +
-                "${"%.1f".format(bottom)}dp, expected ~413dp",
+                "${"%.1f".format(bottom)}dp, expected ~435dp",
             bottom > 400f,
+        )
+    }
+
+    @Test
+    fun diagnosticFontComparison() {
+        // TEMPORARY: is the constant 35px text line the custom
+        // Barlow font failing to load, or the whole text stack?
+        // Four one-line texts: 14sp + 36sp in the headline
+        // (Barlow) family, 14sp in the Default family, and a
+        // plain 14sp BasicText. If Default measures ~14-17px
+        // while Barlow measures 35, the custom font is the
+        // culprit; if all read 35, the stack is size-blind and
+        // the budgets must be set from the inflated model.
+        deviceBox {
+            Column {
+                AText(
+                    "FONT14", ArcadiaTokens.BoxWhite,
+                    ArcadiaFonts.headline, FontWeight.Bold,
+                    FontStyle.Italic,
+                    fontSizeSp = 14, maxLines = 1,
+                )
+                AText(
+                    "FONT36", ArcadiaTokens.BoxWhite,
+                    ArcadiaFonts.headline, FontWeight.Bold,
+                    FontStyle.Italic,
+                    fontSizeSp = 36, maxLines = 1,
+                )
+                AText(
+                    "DEF14", ArcadiaTokens.BoxWhite,
+                    androidx.compose.ui.text.font.FontFamily.Default,
+                    FontWeight.Normal, FontStyle.Normal,
+                    fontSizeSp = 14, maxLines = 1,
+                )
+                androidx.compose.foundation.text.BasicText(
+                    "PLAIN14",
+                    style = androidx.compose.ui.text.TextStyle(
+                        fontSize = 14.sp,
+                        lineHeight = 14.sp,
+                    ),
+                )
+            }
+        }
+        fun h(text: String): Float {
+            val n = composeRule
+                .onNodeWithText(text, useUnmergedTree = true)
+                .fetchSemanticsNode()
+            return pxToDp(n.size.height.toFloat())
+        }
+        assertTrue(
+            "DIAGNOSTIC font14=${"%.1f".format(h("FONT14"))}dp " +
+                "font36=${"%.1f".format(h("FONT36"))}dp " +
+                "def14=${"%.1f".format(h("DEF14"))}dp " +
+                "plain14=${"%.1f".format(h("PLAIN14"))}dp",
+            false,
         )
     }
 
