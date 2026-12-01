@@ -118,8 +118,17 @@ class DiagnosticsCaptureTest {
         }
         assertEquals(DiagnosticsCapture.MAX_LINES, DiagnosticsCapture.eventCount)
         val report = DiagnosticsCapture.buildReport(context)
-        assertTrue(report.contains("500 oldest lines dropped"))
+        // 500 frame lines over the cap, plus the 3 header lines
+        // armed at capture start, drop first: the oldest kept
+        // frame is 501, and the report says how many lines went.
+        assertTrue(
+            report.contains(
+                "oldest lines dropped (ring cap ${DiagnosticsCapture.MAX_LINES})",
+            ),
+        )
         assertFalse(report.contains("frame=1 retro_run returned"))
+        assertFalse(report.contains("frame=500 retro_run returned"))
+        assertTrue(report.contains("frame=501 retro_run returned"))
         assertTrue(report.contains("frame=${DiagnosticsCapture.MAX_LINES + 500} retro_run returned"))
         DiagnosticsCapture.endSession(DiagnosticsCapture.MAX_LINES + 500, false)
     }
