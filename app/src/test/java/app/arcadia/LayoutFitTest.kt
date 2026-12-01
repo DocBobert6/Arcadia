@@ -5,7 +5,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -46,8 +48,30 @@ import org.robolectric.annotation.Config
  * 411 minus the ~16dp gesture navigation zone at the bottom,
  * which the app does not pad for. The status bar is NOT
  * subtracted from the Box: each screen applies its own
- * statusBarsPadding, so the test Box is 923x395dp and the
- * screens inset themselves inside it, exactly as on device.
+ * statusBarsPadding, so the screens inset themselves inside
+ * it, exactly as on device.
+ *
+ * THE BOX IS TALLER THAN THE BUDGET — deliberately. The
+ * screens use fillMaxHeight, so a Box exactly the budget tall
+ * CLAMPS overflowing children to its own bounds instead of
+ * letting them measure past it: on the old layout the
+ * CONTINUE button and the import button both read exactly
+ * 383dp (= 395 - 12 outer padding) and LOAD STATE / Quit both
+ * read exactly 375dp (= 395 - 20 blade padding) — clamp
+ * signatures, not true bottoms. The test Box is therefore
+ * 923x700dp (requiredSize, so it is not itself clamped by the
+ * window) and the budget is applied only by the assertion
+ * (bottom <= 395dp). A screen that fits measures its natural
+ * bottom; a screen that overflows measures past 395 and fails.
+ *
+ * TILE +43 SOLVED (baseline run): the old tile decomposes
+ * exactly as stripe 45 + art 210 + ridges 27 + title 47 =
+ * 329dp — both text rows measure ~35dp in the test
+ * environment against ~13-14dp on the device (Barlow
+ * Condensed, 1 line). The +43 is test-environment text
+ * inflation, not device reality; diagnosticTextMetrics below
+ * pins down whether it is fontScale or the fallback font, so
+ * the fixed tile's budget is set from truth, not arithmetic.
  *
  * MEASUREMENT — read this before trusting any number here.
  * `boundsInRoot` CLIPS: the AndroidX SemanticsNode docs say
@@ -104,6 +128,10 @@ class LayoutFitTest {
          *  tall; the screens' own statusBarsPadding accounts
          *  for the status bar inside it, as on device. */
         const val FIT_BUDGET_DP = 395f
+        /** Test Box height: taller than any content (see the
+         *  header — a budget-tall Box clamps overflowing
+         *  children instead of measuring them). */
+        const val DEVICE_BOX_HEIGHT_DP = 700f
         /** Shelf tile budget: the shelf strip is ~217dp tall in
          *  the compacted library (measured from the device
          *  screenshot: shelf top ~195dp, caption top ~385dp,
@@ -145,7 +173,9 @@ class LayoutFitTest {
 
     private fun deviceBox(content: @androidx.compose.runtime.Composable () -> Unit) {
         composeRule.setContent {
-            Box(modifier = Modifier.size(DEVICE_WIDTH_DP.dp, FIT_BUDGET_DP.dp)) {
+            // requiredSize: the Box must really be 700dp tall,
+            // not clamped to the 411dp window by its parent.
+            Box(modifier = Modifier.requiredSize(DEVICE_WIDTH_DP.dp, DEVICE_BOX_HEIGHT_DP.dp)) {
                 content()
             }
         }
@@ -163,10 +193,10 @@ class LayoutFitTest {
     @Test
     fun diagnosticBoundsAreNotClipped() {
         // Control experiment: a marker laid out 400dp down
-        // inside the 395dp device box must MEASURE at ~413dp
+        // inside the 700dp device box must MEASURE at ~413dp
         // bottom. If the measurement were clipped to the root,
-        // it would measure 395dp — and every fit assertion in
-        // this file would be vacuous.
+        // it would measure 411dp (the window) — and every fit
+        // assertion in this file would be vacuous.
         deviceBox {
             Column {
                 Spacer(Modifier.height(400.dp))
@@ -178,6 +208,45 @@ class LayoutFitTest {
             "DIAGNOSTIC bounds clipped: MARKER bottom measured " +
                 "${"%.1f".format(bottom)}dp, expected ~413dp",
             bottom > 400f,
+        )
+    }
+
+    @Test
+    fun diagnosticTextMetrics() {
+        // TEMPORARY: the old tile's text rows measure ~35dp in
+        // this environment (stripe 45 = 35 + 10 padding, title
+        // 47 = 35 + 12) against ~13-14dp on the device. Pin
+        // down whether it is fontScale, density, or the
+        // fallback font: two one-line texts at known sizes in
+        // a wide box, plus the rule's own density/fontScale.
+        deviceBox {
+            Column {
+                AText(
+                    "METRIC14", ArcadiaTokens.BoxWhite,
+                    ArcadiaFonts.headline, FontWeight.Bold,
+                    FontStyle.Italic,
+                    fontSizeSp = 14, maxLines = 1,
+                )
+                AText(
+                    "METRIC13", ArcadiaTokens.BoxWhite,
+                    ArcadiaFonts.headline, FontWeight.Bold,
+                    FontStyle.Italic,
+                    fontSizeSp = 13, maxLines = 1,
+                )
+            }
+        }
+        val n14 = composeRule
+            .onNodeWithText("METRIC14", useUnmergedTree = true)
+            .fetchSemanticsNode()
+        val n13 = composeRule
+            .onNodeWithText("METRIC13", useUnmergedTree = true)
+            .fetchSemanticsNode()
+        val d = composeRule.density
+        assertTrue(
+            "DIAGNOSTIC density=${d.density} fontScale=${d.fontScale} " +
+                "h14=${"%.1f".format(pxToDp(n14.size.height.toFloat()))}dp " +
+                "h13=${"%.1f".format(pxToDp(n13.size.height.toFloat()))}dp",
+            false,
         )
     }
 
