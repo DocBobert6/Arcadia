@@ -8,8 +8,8 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
-import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -46,15 +46,24 @@ class StartupTest {
         // manifest permission — Vibrator.vibrate() throws
         // SecurityException without it. A permission declared
         // in the manifest is granted at install (VIBRATE is a
-        // normal permission, no runtime prompt), so the app
-        // context must hold it. This fails on the v0.3.1
-        // manifest and passes on v0.3.2 — the discrimination
-        // proof for the declaration, at runtime as well as
-        // in the manifest text (see HapticsTest).
+        // normal permission, no runtime prompt), so the merged
+        // manifest must list it — this fails on the v0.3.1
+        // manifest and passes on v0.3.2, the discrimination
+        // proof for the declaration (see HapticsTest for the
+        // manifest-text side). It is proved through the
+        // PackageManager's requested permissions, not through
+        // checkSelfPermission: under Robolectric that call
+        // returns DENIED for every permission — it models
+        // runtime grants, not the manifest — so it can never
+        // pass here however the manifest reads, and on a real
+        // device the declaration is exactly what grants it.
         val context = ApplicationProvider.getApplicationContext<Context>()
-        assertEquals(
-            PackageManager.PERMISSION_GRANTED,
-            context.checkSelfPermission(Manifest.permission.VIBRATE),
+        val info = context.packageManager.getPackageInfo(
+            context.packageName, PackageManager.GET_PERMISSIONS,
+        )
+        assertTrue(
+            "android.permission.VIBRATE must be declared in the manifest",
+            info.requestedPermissions?.contains(Manifest.permission.VIBRATE) == true,
         )
     }
 

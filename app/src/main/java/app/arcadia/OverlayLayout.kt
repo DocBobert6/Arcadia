@@ -62,9 +62,11 @@ data class ControlOffset(val dxDp: Int = 0, val dyDp: Int = 0)
  * The clamp keeps the COMBINED size (global scale × the
  * control's own multiplier) inside [SCALE_MIN, SCALE_MAX] —
  * the range the worst-corner proof covers — so a per-control
- * resize can never push a button onto the picture or off the
- * screen, whatever the global scale is. The same proof in
- * [OverlayLayoutTest] runs with wild per-control sizes too.
+ * resize can never push a button onto the picture, whatever
+ * the global scale is. Staying ON SCREEN is the renderer's
+ * job, not this clamp's: centre growth at the screen edge
+ * needs the view bounds ([editedOverlayRects] caps the
+ * factor at what fits), which this model does not know.
  */
 data class OverlayLayout(
     val dpadDxDp: Int = 0,
@@ -358,7 +360,13 @@ data class PlacedControl(val id: String, val rect: OverlayRect)
  * every centre stays where the pad puts it, so the relative
  * layout never moves. The combined size is clamped in
  * [OverlayLayout.clamped], so this can never push a button
- * onto the picture.
+ * onto the picture — and the growth itself is capped at what
+ * fits on screen: centre growth at the screen edge would
+ * draw off-screen (the D-pad's bottom edge sits 11px from
+ * the screen at DY_MAX, and 1.2x growth adds 24px below
+ * it), so the factor binds at the edge and the stored size
+ * is honoured wherever it fits. [OverlayLayoutTest] proves
+ * the worst corners stay on screen with wild sizes applied.
  */
 fun editedOverlayRects(
     viewW: Int, viewH: Int,
@@ -384,11 +392,29 @@ fun editedOverlayRects(
             placed.copy(rect = moved)
         } else {
             // Scale about the rect's own centre: the control
-            // grows in place, its centre never moves.
+            // grows in place, its centre never moves. The
+            // combined-size clamp alone cannot keep a grown
+            // control on screen: at the outward extremes the
+            // rect already sits on the screen edge (the D-pad
+            // bottom 11px from it at DY_MAX, Mode's right edge
+            // exactly on it at +12dp), so any centre growth
+            // pushes past it. Cap the factor at what fits in
+            // the view — the stored factor is untouched, so
+            // the control grows to it wherever it fits and
+            // only binds at the edge.
             val cx = (moved.left + moved.right) / 2f
             val cy = (moved.top + moved.bottom) / 2f
-            val hw = (moved.right - moved.left) / 2f * factor
-            val hh = (moved.bottom - moved.top) / 2f * factor
+            val halfW = (moved.right - moved.left) / 2f
+            val halfH = (moved.bottom - moved.top) / 2f
+            val fit = minOf(
+                factor,
+                cx / halfW,
+                (viewW - cx) / halfW,
+                cy / halfH,
+                (viewH - cy) / halfH,
+            ).coerceAtLeast(1f)
+            val hw = halfW * fit
+            val hh = halfH * fit
             placed.copy(
                 rect = moved.copy(
                     left = (cx - hw).roundToInt(),

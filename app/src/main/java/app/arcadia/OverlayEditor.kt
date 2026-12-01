@@ -3,6 +3,9 @@ package app.arcadia
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitPointerEvent
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -475,6 +478,28 @@ private fun EditorControl(
 ) {
     val wDp = with(density) { (placed.rect.right - placed.rect.left).toDp() }
     val hDp = with(density) { (placed.rect.bottom - placed.rect.top).toDp() }
+    // The selection resolves on PRESS, from the live State
+    // (never a key, so the detector is never restarted by
+    // the selection changing under a drag): a member drags
+    // its selection; Pair mode adds the control (a rolling
+    // pair of two — the oldest drops out); else the control
+    // selects alone. Tap selects without dragging, so this
+    // runs on press (below) as well as on drag start —
+    // detectDragGestures never fires on a tap, so without
+    // the press path a tap selected nothing at all.
+    fun resolveSelection(): List<String> {
+        val current = selection.value
+        val resolved: List<String> = when {
+            placed.id in current -> current
+            pairMode.value -> {
+                val added = current + placed.id
+                if (added.size <= 2) added else added.drop(1)
+            }
+            else -> listOf(placed.id)
+        }
+        if (resolved != current) selection.value = resolved
+        return resolved
+    }
     Box(
         modifier = Modifier
             .offset { IntOffset(placed.rect.left, placed.rect.top) }
@@ -486,31 +511,26 @@ private fun EditorControl(
                 else Modifier.border(2.dp, ArcadiaTokens.BoxWhite),
             )
             .pointerInput(placed.id, pad) {
+                // Tap to select: resolve on press, observing
+                // only — nothing is consumed, so the drag
+                // detector below still sees the same down and
+                // a drag works exactly as before.
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false)
+                    resolveSelection()
+                    do {
+                        val event = awaitPointerEvent()
+                    } while (event.changes.any { it.pressed })
+                }
+            }
+            .pointerInput(placed.id, pad) {
                 var acc = Offset.Zero
                 var movedIds: List<String> = listOf(placed.id)
                 var startOffsets: Map<String, ControlOffset> = emptyMap()
                 detectDragGestures(
                     onDragStart = {
-                        // The selection resolves on press, from
-                        // the live State (never a key, so the
-                        // detector is never restarted by the
-                        // selection changing under a drag):
-                        // a member drags its selection; Pair
-                        // mode adds the control (a rolling pair
-                        // of two — the oldest drops out); else
-                        // the control selects alone.
-                        val current = selection.value
-                        val resolved: List<String> = when {
-                            placed.id in current -> current
-                            pairMode.value -> {
-                                val added = current + placed.id
-                                if (added.size <= 2) added else added.drop(1)
-                            }
-                            else -> listOf(placed.id)
-                        }
-                        if (resolved != current) selection.value = resolved
-                        movedIds = resolved
-                        startOffsets = resolved.associateWith {
+                        movedIds = resolveSelection()
+                        startOffsets = movedIds.associateWith {
                             working.value.controlOffset(it)
                         }
                         acc = Offset.Zero
