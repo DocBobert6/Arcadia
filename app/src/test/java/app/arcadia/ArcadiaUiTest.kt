@@ -3,7 +3,6 @@ package app.arcadia
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.assertCountEquals
-import androidx.compose.ui.test.assertExists
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -27,12 +26,14 @@ import org.robolectric.annotation.Config
  * cannot render faithful device screenshots in CI, so no
  * screenshot is fabricated here.
  *
- * Visibility assertions use assertExists, not assertIsDisplayed:
- * Robolectric's test window is smaller than a landscape phone
- * frame, so shelf blades, the PLAY blade and below-fold settings
- * rows can sit outside the viewport while still rendering —
- * existence in the semantics tree is the check. The pause blade
- * is full-height and always in view, so it keeps assertIsDisplayed.
+ * Visibility assertions use onAllNodesWithText count checks, not
+ * assertIsDisplayed (and not assertExists, which is not a
+ * top-level function in this Compose version): Robolectric's test
+ * window is smaller than a landscape phone frame, so shelf blades,
+ * the PLAY blade and below-fold settings rows can sit outside the
+ * viewport while still rendering — existence in the semantics tree
+ * is the check. The pause blade is full-height and always in view,
+ * so it keeps assertIsDisplayed.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
@@ -97,14 +98,14 @@ class ArcadiaUiTest {
         }
         // "ARCADIA" appears twice: the header headline and the rail.
         composeRule.onAllNodesWithText("ARCADIA").assertCountEquals(2)
-        composeRule.onNodeWithText("SG-1000").assertExists()
-        composeRule.onNodeWithText("MASTER SYSTEM").assertExists()
-        composeRule.onNodeWithText("GAME GEAR").assertExists()
-        composeRule.onNodeWithText("GENESIS / MEGA DRIVE").assertExists()
-        composeRule.onNodeWithText("SEGA CD").assertExists()
-        composeRule.onNodeWithText("LIBRARY").assertExists()
-        composeRule.onNodeWithText("SEARCH").assertExists()
-        composeRule.onNodeWithText("SETTINGS").assertExists()
+        composeRule.onAllNodesWithText("SG-1000").assertCountEquals(1)
+        composeRule.onAllNodesWithText("MASTER SYSTEM").assertCountEquals(1)
+        composeRule.onAllNodesWithText("GAME GEAR").assertCountEquals(1)
+        composeRule.onAllNodesWithText("GENESIS / MEGA DRIVE").assertCountEquals(1)
+        composeRule.onAllNodesWithText("SEGA CD").assertCountEquals(1)
+        composeRule.onAllNodesWithText("LIBRARY").assertCountEquals(1)
+        composeRule.onAllNodesWithText("SEARCH").assertCountEquals(1)
+        composeRule.onAllNodesWithText("SETTINGS").assertCountEquals(1)
     }
 
     @Test
@@ -130,9 +131,9 @@ class ArcadiaUiTest {
         // The spec-strip core value is NOT uppercased (it is a fact,
         // not a headline), so it reads "Genesis Plus GX".
         composeRule.onAllNodesWithText("SONIC THE HEDGEHOG 2").assertCountEquals(2)
-        composeRule.onNodeWithText("PLAY").assertExists()
-        composeRule.onNodeWithText("BACK TO SHELF").assertExists()
-        composeRule.onNodeWithText("Genesis Plus GX").assertExists()
+        composeRule.onAllNodesWithText("PLAY").assertCountEquals(1)
+        composeRule.onAllNodesWithText("BACK TO SHELF").assertCountEquals(1)
+        composeRule.onAllNodesWithText("Genesis Plus GX").assertCountEquals(1)
     }
 
     @Test
@@ -142,10 +143,10 @@ class ArcadiaUiTest {
         }
         // "SETTINGS" appears twice: the page heading and the rail.
         composeRule.onAllNodesWithText("SETTINGS").assertCountEquals(2)
-        composeRule.onNodeWithText("ABOUT").assertExists()
-        composeRule.onNodeWithText("ARCADIA 0.1.5").assertExists()
-        composeRule.onNodeWithText("BIOS — SEGA CD").assertExists()
-        composeRule.onNodeWithText("DIAGNOSTICS").assertExists()
+        composeRule.onAllNodesWithText("ABOUT").assertCountEquals(1)
+        composeRule.onAllNodesWithText("ARCADIA 0.1.5").assertCountEquals(1)
+        composeRule.onAllNodesWithText("BIOS — SEGA CD").assertCountEquals(1)
+        composeRule.onAllNodesWithText("DIAGNOSTICS").assertCountEquals(1)
     }
 
     @Test
