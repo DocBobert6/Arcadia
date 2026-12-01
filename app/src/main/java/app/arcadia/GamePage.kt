@@ -73,6 +73,13 @@ fun GamePage(
     var biosGate by remember { mutableStateOf(false) }
     var artNonce by remember { mutableStateOf(0) }
     val artSource = AppSettings.artSource(context)
+    // Phase 3: the per-game core. Only Genesis games get a
+    // choice, and only with the BlastEm toggle on — every other
+    // game is Genesis Plus GX, and the row stays hidden.
+    val blastemOn = AppSettings.blastemEnabled(context)
+    var coreId by remember(entry.id) {
+        mutableStateOf(AppSettings.effectiveCoreId(context, entry))
+    }
 
     // Matched cover, loaded off the main thread. Null = generated
     // cover; the page never waits for art.
@@ -207,16 +214,54 @@ fun GamePage(
                 SpecStrip(
                     listOf(
                         "System" to entry.system.label,
-                        "Core" to CoreOptions.CORE_NAME,
+                        // Short core name: the strip's columns are
+                        // equal-weighted and truncate, so the full
+                        // "Genesis Plus GX v1.7.4" lives in the
+                        // line below instead.
+                        "Core" to if (coreId == Cores.BLASTEM_ID) Cores.BLASTEM_NAME else Cores.GPGX_NAME,
                         "File" to entry.fileName,
                         "Size" to formatSize(entry.sizeBytes),
                     ),
                 )
                 ArcadiaBody(
-                    "Plays with ${CoreOptions.CORE_NAME} ${CoreOptions.CORE_VERSION}. " +
+                    "Plays with ${Cores.displayName(coreId)}. " +
                         "Saves and save states are kept per game.",
                     ArcadiaTokens.Slate,
                 )
+                // Phase 3: per-game core choice — Genesis only,
+                // BlastEm toggle on. The choice is remembered per
+                // game; turning the toggle off falls back to
+                // Genesis Plus GX and the choice is picked back up
+                // if the toggle returns. Keep-both vs choose-one
+                // is Robert's call after his device test.
+                if (entry.system == GameSystem.GENESIS && blastemOn) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        ArcadiaBody("Core:", ink, 13)
+                        Box(modifier = Modifier.weight(1f)) {
+                            ChoiceBlade(
+                                "Genesis Plus GX",
+                                coreId == Cores.GPGX_ID,
+                                compact = true,
+                            ) {
+                                coreId = Cores.GPGX_ID
+                                AppSettings.setGameCoreId(context, entry.id, coreId)
+                            }
+                        }
+                        Box(modifier = Modifier.weight(1f)) {
+                            ChoiceBlade(
+                                "BlastEm — accuracy",
+                                coreId == Cores.BLASTEM_ID,
+                                compact = true,
+                            ) {
+                                coreId = Cores.BLASTEM_ID
+                                AppSettings.setGameCoreId(context, entry.id, coreId)
+                            }
+                        }
+                    }
+                }
                 ArcadiaBody(
                     BoxArtMatcher.sourceLabel(art?.second ?: BoxArtMatcher.Source.GENERATED),
                     ArcadiaTokens.Slate, 13,

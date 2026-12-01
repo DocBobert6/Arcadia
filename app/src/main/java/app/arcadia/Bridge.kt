@@ -57,8 +57,14 @@ object Bridge {
      * extracted — exactly the v0.1.0-phase1 failure on Robert's
      * phone (dlopen failed: library
      * "libgenesis_plus_gx_libretro_android.so" not found).
+     *
+     * [coreFile] is the core to load ([Cores.GPGX_FILE] or
+     * [Cores.BLASTEM_FILE], Phase 3). The native side selects
+     * the file by name and keeps a separate absolute-path
+     * literal per core, so CI can still grep the binary for the
+     * GPGX literal exactly as before.
      */
-    external fun nativeInit(systemDir: String, nativeLibDir: String): Boolean
+    external fun nativeInit(systemDir: String, nativeLibDir: String, coreFile: String): Boolean
     external fun nativeLoadGame(path: String): Boolean
     /** Returns [baseW, baseH, maxW, maxH, fpsMilli, sampleRateHz]. */
     external fun nativeGetAvInfo(): IntArray

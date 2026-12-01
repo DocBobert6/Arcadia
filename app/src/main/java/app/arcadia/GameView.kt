@@ -37,6 +37,69 @@ class GameView @JvmOverloads constructor(
      */
     var integerScaling: Boolean = true
 
+    /**
+     * CRT / LCD preset (Phase 3, per console, OFF by default).
+     * Applied as an AGSL RenderEffect on API 33+; anything
+     * older, or any shader failure, falls back to sharp pixels
+     * — a cosmetic layer must never break play. The effect is
+     * (re)applied when the view is laid out, because the shader
+     * needs the view size and the integer scale factor
+     * (uLinePx) to keep the mask and scanlines at native scale.
+     */
+    var crtPreset: CrtPreset = CrtPreset.OFF
+        set(value) {
+            field = value
+            applyCrtEffect()
+        }
+
+    private fun applyCrtEffect() {
+        if (android.os.Build.VERSION.SDK_INT < 33) return
+        try {
+            if (crtPreset == CrtPreset.OFF) {
+                setRenderEffect(null)
+                return
+            }
+            if (width == 0 || height == 0 || frameW == 0 || frameH == 0) return
+            val params = CrtPresets.params(crtPreset)
+            val shader = android.graphics.RuntimeShader(CrtShaderSource.SOURCE)
+            // One emulated line in screen pixels: the scale
+            // factor (integer when integer scaling is on,
+            // fractional fit otherwise) — the mask and the
+            // scanlines are calculated at native scale so they
+            // cannot shimmer when the window resizes.
+            val linePx = if (integerScaling) {
+                minOf(width / frameW, height / frameH).coerceAtLeast(1).toFloat()
+            } else {
+                minOf(width.toFloat() / frameW, height.toFloat() / frameH)
+            }
+            shader.setFloatUniform("uSize", width.toFloat(), height.toFloat())
+            shader.setFloatUniform("uLinePx", linePx)
+            shader.setFloatUniform("uMask", params.mask.toFloat())
+            shader.setFloatUniform("uScanline", params.scanline)
+            shader.setFloatUniform("uBleed", params.bleed)
+            shader.setFloatUniform("uCurve", params.curve)
+            shader.setFloatUniform("uVignette", params.vignette)
+            shader.setFloatUniform("uTint", params.tintR, params.tintG, params.tintB)
+            shader.setFloatUniform("uContrast", params.contrast)
+            shader.setFloatUniform("uNoise", params.noise)
+            shader.setFloatUniform("uBanding", params.banding)
+            setRenderEffect(
+                android.graphics.RenderEffect.createRuntimeShaderEffect(
+                    shader, "compositor",
+                ),
+            )
+        } catch (_: Exception) {
+            // Cosmetic only: a shader that will not compile must
+            // never take the game down with it.
+            try { setRenderEffect(null) } catch (_: Exception) { }
+        }
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        applyCrtEffect()
+    }
+
     @Synchronized
     fun setFrame(pixels: IntArray, w: Int, h: Int) {
         if (w <= 0 || h <= 0) return
@@ -50,6 +113,13 @@ class GameView @JvmOverloads constructor(
         postInvalidate()
     }
 
+    /** Frame size the CRT effect was last built for: the
+     *  shader needs the frame size (uLinePx), which is only
+     *  known once the first frame lands — so onDraw (UI
+     *  thread) applies the effect when the frame size changes,
+     *  never the render thread that delivers frames. */
+    private var crtAppliedFrame: Pair<Int, Int>? = null
+
     override fun onDraw(canvas: Canvas) {        super.onDraw(canvas)
         // v0.1.7: draw proof for the diagnostics capture — the
         // count and size land in the report header, and the first
@@ -57,6 +127,13 @@ class GameView @JvmOverloads constructor(
         // beyond the counter.
         draws++
         DiagnosticsCapture.noteDraw(width, height, draws)
+        // The CRT effect needs the frame size; the first frame
+        // lands after composition, so (re)apply it here on the
+        // UI thread when the frame size has changed.
+        if (crtPreset != CrtPreset.OFF && crtAppliedFrame != (frameW to frameH)) {
+            crtAppliedFrame = frameW to frameH
+            applyCrtEffect()
+        }
         canvas.drawColor(Color.BLACK)
         val bmp = bitmap ?: return
         if (frameW == 0 || frameH == 0) return
@@ -131,10 +208,17 @@ fun gameFrameRect(
  * Sega CD (B, C, A, Start) and 3 for the 2-button systems
  * (1, 2, Start). [buttonPx], [padPx] and [gapPx] are the
  * button size, edge padding and inter-button gap in pixels.
+ *
+ * Phase 3: [sixButton] adds the Genesis 6-button pad's second
+ * column (X, Y, Z, Mode) immediately left of the main column,
+ * on the same four rows — the right pillar is 572px wide at
+ * the audit geometry, so the second column still clears the
+ * game picture (proved in OverlayGeometryTest).
  */
 fun overlayButtonRects(
     viewW: Int, viewH: Int,
     buttonPx: Int, padPx: Int, gapPx: Int, actionCount: Int,
+    sixButton: Boolean = false,
 ): List<OverlayRect> {
     val out = ArrayList<OverlayRect>()
     // D-pad: three rows, bottom-left. Width is two buttons + gap.
@@ -157,6 +241,15 @@ fun overlayButtonRects(
     for (i in 0 until actionCount) {
         val top = colTop + i * (buttonPx + gapPx)
         out += OverlayRect(colLeft, top, colLeft + buttonPx, top + buttonPx)
+    }
+    if (sixButton) {
+        // Second column (X, Y, Z, Mode) on the same rows, one
+        // button + gap left of the main column.
+        val col2Left = colLeft - buttonPx - gapPx
+        for (i in 0 until actionCount) {
+            val top = colTop + i * (buttonPx + gapPx)
+            out += OverlayRect(col2Left, top, col2Left + buttonPx, top + buttonPx)
+        }
     }
     return out
 }

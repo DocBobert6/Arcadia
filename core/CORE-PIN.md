@@ -40,3 +40,43 @@ update the SHA-256 here and in CoreOptions.kt in the same commit.
 Custom non-commercial licence, full text in
 core/LICENSE-genesis-plus-gx.txt. Arcadia distributes free of charge
 only — see THIRD_PARTY_NOTICES.md.
+
+---
+
+# BlastEm — pinned prebuilt core (v0.3.0)
+
+Phase 3 vendors the pinned prebuilt .so from the libretro
+buildbot and verifies it in CI, exactly like Genesis Plus GX.
+
+- Source URL (buildbot nightly listing):
+  https://buildbot.libretro.com/nightly/android/latest/arm64-v8a/
+- Zip downloaded 2026-12-01:
+  blastem_libretro_android.so.zip
+  - size: 2,536,092 bytes
+  - SHA-256: fbcb7ddf3519c653e55b5a050209694de4c78241b7690ba6b60b022f857c3513
+- Core .so in this repo (core/libblastem_libretro_android.so):
+  - Named with a "lib" prefix from the start: AOSP's
+    NativeLibrariesIterator only extracts an APK .so entry whose
+    filename starts with "lib" (the v0.1.2 lesson — never ship
+    an unprefixed core).
+  - size: 31,034,672 bytes
+  - SHA-256: 185e60334544f17096a2489042521e1d08907277887288a2428177277295bb4d
+  - `file`: ELF 64-bit LSB shared object, ARM aarch64, stripped
+  - Dynamic deps: libc.so, libm.so, libdl.so only
+  - All retro_* exports present (verified with nm -D)
+  - No version string is visible in the stripped nightly
+    binary, so the build date (2026-12-01) is the version shown
+    in-app — never a guessed number.
+
+## Why vendored instead of downloaded in CI
+
+Same reason as Genesis Plus GX: the buildbot "latest" listing
+is a moving target, rebuilt nightly, so a SHA-256 pin against
+it would break CI on the next rebuild. Vendoring the .so makes
+the pin real and CI hermetic.
+
+## Licence
+
+GPL-3.0-or-later, full text in core/LICENSE-blastem.txt.
+Arcadia distributes free of charge only. No modifications: the
+bundled .so is the stock buildbot build, unpatched.

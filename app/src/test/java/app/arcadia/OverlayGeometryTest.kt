@@ -43,6 +43,41 @@ class OverlayGeometryTest {
     }
 
     @Test
+    fun sixButtonPadClearsThePicture() {
+        // Phase 3: the Genesis / Sega CD 6-button pad adds a
+        // second column (X, Y, Z, Mode) left of the main column,
+        // on the same four rows. The right pillar is 572px wide,
+        // so the second column still clears the frame — in
+        // integer and fractional fit alike.
+        val frame = gameFrameRect(viewW, viewH, 320, 224, true)
+        val buttons = overlayButtonRects(viewW, viewH, buttonPx, padPx, gapPx, 4, true)
+        assertEquals(12, buttons.size)
+        for (b in buttons) {
+            assertFalse("button $b overlaps game frame $frame", b.overlaps(frame))
+            assertTrue(b.left >= 0 && b.top >= 0 && b.right <= viewW && b.bottom <= viewH)
+        }
+        val frameFrac = gameFrameRect(viewW, viewH, 320, 224, false)
+        for (b in buttons) {
+            assertFalse("button $b overlaps fractional frame $frameFrac", b.overlaps(frameFrac))
+        }
+    }
+
+    @Test
+    fun sixButtonSecondColumnSitsOnTheSameRows() {
+        val main = overlayButtonRects(viewW, viewH, buttonPx, padPx, gapPx, 4, false)
+        val six = overlayButtonRects(viewW, viewH, buttonPx, padPx, gapPx, 4, true)
+        // First 8 rects identical (D-pad + main column); the
+        // second column is the last 4, same tops, one button +
+        // gap left of the main column.
+        assertEquals(main, six.subList(0, 8))
+        for (i in 0 until 4) {
+            assertEquals(main[4 + i].top, six[8 + i].top)
+            assertEquals(main[4 + i].bottom, six[8 + i].bottom)
+            assertEquals(main[4 + i].left - buttonPx - gapPx, six[8 + i].left)
+        }
+    }
+
+    @Test
     fun masterSystemAndGameGearFrames() {
         assertClearOfPicture(256, 224, true, 3) // SMS 256x224, 2-button
         assertClearOfPicture(160, 144, true, 3) // Game Gear 160x144

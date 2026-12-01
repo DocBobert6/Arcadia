@@ -27,11 +27,25 @@ stay byte-identical to app/src/main/res/raw/notice.txt (CI checks).
   unpatched. Any future patch would be kept in the repo, named, and
   listed here.
 
-## BlastEm — NOT bundled in v1
+## BlastEm — bundled since v0.3.0 (Genesis only)
 
 BlastEm (GPL-3.0-or-later) is the Phase 3 Genesis accuracy option,
-behind an On/Off toggle. It is not bundled in Phase 0/1. See
-docs/BLASTEM.md.
+behind an On/Off toggle in Settings → Cores (default Off). On, a
+Genesis game offers a per-game core choice on its game page,
+remembered per game. It is Genesis-only — never Sega CD in v1
+(partial CD/32X coverage, substantially broken audio; Genesis
+Plus GX stays the Sega CD engine). See docs/BLASTEM.md.
+
+- Source: https://github.com/libretro/blastem (libretro port) and
+  https://www.retrodev.com/blastem/ (upstream)
+- Version: libretro buildbot nightly, android arm64-v8a,
+  2026-12-01. Bundled binary: libblastem_libretro_android.so —
+  see core/CORE-PIN.md for the pinned SHA-256.
+- Licence: GNU General Public License v3.0 or later — full text
+  in core/LICENSE-blastem.txt.
+- No modifications: the bundled .so is the stock buildbot build,
+  unpatched. Any future patch would be kept in the repo, named,
+  and listed here.
 
 ## Barlow / Barlow Condensed — bundled fonts (OFL-1.1)
 

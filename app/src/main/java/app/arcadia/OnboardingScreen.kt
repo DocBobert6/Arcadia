@@ -406,7 +406,8 @@ private fun OnboardingDisplay(
         // v0.2.3: pinned to the exact device heights (see the
         // Box art step above): headline one 20sp line (19dp),
         // theme line one 13sp line (13dp), CRT note one 13sp
-        // line (13dp — measured 821dp of 883dp in Barlow
+        // line (13dp — the v0.3.0 text is shorter than the
+        // v0.2.3 note, which measured 821dp of 883dp in Barlow
         // Regular, so it does not wrap on the device).
         ArcadiaHeadline("Display & theme", ink, 20, modifier = Modifier.height(19.dp))
         ArcadiaBody(
@@ -444,9 +445,7 @@ private fun OnboardingDisplay(
             }
         }
         ArcadiaBody(
-            "CRT shaders: Off. Optional per-console presets to try later " +
-                "in Settings → Display (Phase 3). Sharp integer-scaled pixels are " +
-                "Arcadia's reference image.",
+            "CRT shaders: Off by default — per-console presets in Settings → Appearance.",
             ink, 13,
             modifier = Modifier.height(13.dp),
         )

@@ -40,6 +40,21 @@ object AppSettings {
     private const val KEY_AUDIO_LOWPASS_STRENGTH = "audio-lowpass-strength"
     private const val KEY_AUDIO_NUKED_ENABLED = "audio-nuked-enabled"
     private const val KEY_AUDIO_BUTTERWORTH_ENABLED = "audio-butterworth-enabled"
+    // CRT presets (v0.3.0): one stored value per console,
+    // "crt-<system>" -> preset name; absent = OFF.
+    private const val KEY_CRT_PREFIX = "crt-"
+    // BlastEm (v0.3.0): master toggle + per-game core choice,
+    // "core-<game id>" -> "gpgx" | "blastem"; absent = GPGX.
+    private const val KEY_BLASTEM_ENABLED = "blastem-enabled"
+    private const val KEY_GAME_CORE_PREFIX = "core-"
+    // Haptics strength (v0.3.0): global 0..100, default Light
+    // 50; per-console override switch + per-console strength.
+    private const val KEY_HAPTICS_STRENGTH = "haptics-strength"
+    private const val KEY_HAPTICS_OVERRIDE_PREFIX = "haptics-override-"
+    private const val KEY_HAPTICS_STRENGTH_PREFIX = "haptics-strength-"
+    // Overlay editor (v0.3.0): per-console layout string,
+    // "overlay-<system>" -> "dx,dy,ax,ay,scale,opacity".
+    private const val KEY_OVERLAY_PREFIX = "overlay-"
 
     const val THEME_LIGHT = "light"
     const val THEME_DARK = "dark"
@@ -107,6 +122,108 @@ object AppSettings {
 
     fun setHapticsEnabled(context: Context, value: Boolean) {
         prefs(context).edit().putBoolean(KEY_HAPTICS, value).apply()
+    }
+
+    // ------------------------------------------------------------ CRT (v0.3.0)
+
+    /** The CRT/LCD preset for a console. Default OFF everywhere —
+     *  sharp integer-scaled pixels are the reference image, on
+     *  first launch and after every fresh install. */
+    fun crtPreset(context: Context, system: GameSystem): CrtPreset {
+        val raw = prefs(context).getString(KEY_CRT_PREFIX + system.name, null)
+            ?: return CrtPreset.OFF
+        return try {
+            CrtPreset.valueOf(raw)
+        } catch (_: Exception) {
+            CrtPreset.OFF
+        }
+    }
+
+    fun setCrtPreset(context: Context, system: GameSystem, preset: CrtPreset) {
+        prefs(context).edit()
+            .putString(KEY_CRT_PREFIX + system.name, preset.name).apply()
+    }
+
+    // ------------------------------------------------------------ BlastEm (v0.3.0)
+
+    /** BlastEm master toggle (Settings → Cores). Default OFF —
+     *  Genesis Plus GX stays the default for compatibility and
+     *  speed. Keep-both vs choose-one is Robert's call after
+     *  his device test; this toggle only. */
+    fun blastemEnabled(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_BLASTEM_ENABLED, false)
+
+    fun setBlastemEnabled(context: Context, value: Boolean) {
+        prefs(context).edit().putBoolean(KEY_BLASTEM_ENABLED, value).apply()
+    }
+
+    /** The stored per-game core choice ("gpgx" | "blastem").
+     *  Absent = GPGX. Only ever honoured for Genesis games
+     *  with the toggle on — see [Cores.effectiveCoreId]. */
+    fun gameCoreId(context: Context, gameId: String): String =
+        prefs(context).getString(KEY_GAME_CORE_PREFIX + gameId, Cores.GPGX_ID)
+            ?: Cores.GPGX_ID
+
+    fun setGameCoreId(context: Context, gameId: String, coreId: String) {
+        prefs(context).edit().putString(
+            KEY_GAME_CORE_PREFIX + gameId,
+            if (coreId == Cores.BLASTEM_ID) Cores.BLASTEM_ID else Cores.GPGX_ID,
+        ).apply()
+    }
+
+    /** The core a game actually launches with. */
+    fun effectiveCoreId(context: Context, entry: GameEntry): String =
+        Cores.effectiveCoreId(
+            entry.system, blastemEnabled(context), gameCoreId(context, entry.id),
+        )
+
+    // ------------------------------------------------------------ haptics strength (v0.3.0)
+
+    /** Global haptics strength 0..100. Default Light 50. */
+    fun hapticsStrength(context: Context): Int =
+        prefs(context).getInt(KEY_HAPTICS_STRENGTH, 50).coerceIn(0, 100)
+
+    fun setHapticsStrength(context: Context, value: Int) {
+        prefs(context).edit().putInt(
+            KEY_HAPTICS_STRENGTH, value.coerceIn(0, 100),
+        ).apply()
+    }
+
+    /** Per-console override switch for a console's strength. */
+    fun hapticsOverrideEnabled(context: Context, system: GameSystem): Boolean =
+        prefs(context).getBoolean(KEY_HAPTICS_OVERRIDE_PREFIX + system.name, false)
+
+    fun setHapticsOverrideEnabled(context: Context, system: GameSystem, value: Boolean) {
+        prefs(context).edit().putBoolean(
+            KEY_HAPTICS_OVERRIDE_PREFIX + system.name, value,
+        ).apply()
+    }
+
+    /** Per-console strength 0..100 (used only when its override
+     *  is on). Default Light 50, like the global. */
+    fun hapticsStrengthFor(context: Context, system: GameSystem): Int =
+        prefs(context).getInt(KEY_HAPTICS_STRENGTH_PREFIX + system.name, 50)
+            .coerceIn(0, 100)
+
+    fun setHapticsStrengthFor(context: Context, system: GameSystem, value: Int) {
+        prefs(context).edit().putInt(
+            KEY_HAPTICS_STRENGTH_PREFIX + system.name, value.coerceIn(0, 100),
+        ).apply()
+    }
+
+    // ------------------------------------------------------------ overlay editor (v0.3.0)
+
+    /** The stored overlay layout for a console. Absent or
+     *  malformed = the default layout. */
+    fun overlayLayout(context: Context, system: GameSystem): OverlayLayout =
+        OverlayLayout.parse(
+            prefs(context).getString(KEY_OVERLAY_PREFIX + system.name, null),
+        )
+
+    fun setOverlayLayout(context: Context, system: GameSystem, layout: OverlayLayout) {
+        prefs(context).edit().putString(
+            KEY_OVERLAY_PREFIX + system.name, layout.clamped().serialize(),
+        ).apply()
     }
 
     // ------------------------------------------------------------ audio

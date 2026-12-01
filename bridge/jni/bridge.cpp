@@ -336,7 +336,7 @@ extern "C" {
 
 JNIEXPORT jboolean JNICALL
 Java_app_arcadia_Bridge_nativeInit(JNIEnv *env, jobject /* thiz */, jstring systemDir,
-                                   jstring nativeLibDir) {
+                                   jstring nativeLibDir, jstring coreFile) {
     if (g_core != nullptr) return JNI_TRUE;  // already initialised
     const char *dir = env->GetStringUTFChars(systemDir, nullptr);
     g_system_dir = dir ? dir : "";
@@ -344,6 +344,14 @@ Java_app_arcadia_Bridge_nativeInit(JNIEnv *env, jobject /* thiz */, jstring syst
     const char *libDir = env->GetStringUTFChars(nativeLibDir, nullptr);
     std::string native_dir = libDir ? libDir : "";
     if (libDir) env->ReleaseStringUTFChars(nativeLibDir, libDir);
+    // Phase 3: the core to load, by file name — Genesis Plus GX
+    // (default) or BlastEm (Genesis-only, behind the toggle).
+    // Anything unrecognised is Genesis Plus GX: the default must
+    // never fail to resolve because a stored choice went stale.
+    const char *core = coreFile ? env->GetStringUTFChars(coreFile, nullptr) : nullptr;
+    const bool blastem = core != nullptr &&
+        strcmp(core, "libblastem_libretro_android.so") == 0;
+    if (core) env->ReleaseStringUTFChars(coreFile, core);
 
     // The core must be dlopened by ABSOLUTE path under the app's
     // native library directory. A bare file name does not work on
@@ -364,13 +372,19 @@ Java_app_arcadia_Bridge_nativeInit(JNIEnv *env, jobject /* thiz */, jstring syst
     // update alike and even the absolute-path dlopen found nothing.
     // The file is therefore named libgenesis_plus_gx_libretro_android.so
     // everywhere (core/, bridge, pin, CI gates). Never rename it back.
-    const char *kCoreFile = "libgenesis_plus_gx_libretro_android.so";
-    // The "/lib...so" suffix as ONE string literal, deliberately:
-    // CI greps the built bridge binary for exactly this literal to
-    // prove the absolute-path dlopen is present (see android.yml).
-    // Building it as "/" + kCoreFile would leave no such literal
-    // in the binary and the gate would fail on a correct build.
-    const char *kCoreAbsSuffix = "/libgenesis_plus_gx_libretro_android.so";
+    // The same rule holds for BlastEm: libblastem_libretro_android.so.
+    // Each core keeps its own "/lib...so" suffix as ONE string
+    // literal, deliberately: CI greps the built bridge binary for
+    // exactly these literals to prove the absolute-path dlopen is
+    // present for both cores (see android.yml). Building them as
+    // "/" + fileName would leave no such literal in the binary and
+    // the gates would fail on a correct build.
+    const char *kCoreFile = blastem
+        ? "libblastem_libretro_android.so"
+        : "libgenesis_plus_gx_libretro_android.so";
+    const char *kCoreAbsSuffix = blastem
+        ? "/libblastem_libretro_android.so"
+        : "/libgenesis_plus_gx_libretro_android.so";
     std::string tried;
     std::string abs_path = native_dir + kCoreAbsSuffix;
     dlerror();

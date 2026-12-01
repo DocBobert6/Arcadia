@@ -349,6 +349,40 @@ class LayoutFitTest {
     }
 
     @Test
+    fun gamePageWithBlastEmChoiceFits() {
+        // Phase 3: with the BlastEm toggle on, a Genesis game
+        // page grows a per-game core-choice row (two compact
+        // blades). PLAY must still be visible on arrival — the
+        // row costs 32dp + one 6dp gap.
+        val context: android.content.Context =
+            androidx.test.core.app.ApplicationProvider.getApplicationContext()
+        AppSettings.setBlastemEnabled(context, true)
+        try {
+            val entry = GameEntry(
+                id = "1",
+                fileName = "Sonic The Hedgehog 2.md",
+                title = "Sonic The Hedgehog 2",
+                system = GameSystem.GENESIS,
+                sizeBytes = 1024 * 1024,
+                uri = "content://test/sonic.md",
+            )
+            deviceBox {
+                GamePage(
+                    entry = entry,
+                    onPlay = {},
+                    onBack = {},
+                    onSettings = {},
+                    onSearch = {},
+                )
+            }
+            composeRule.onNodeWithText("BLASTEM — ACCURACY").assertExists()
+            assertFits("PLAY", "BACK TO SHELF")
+        } finally {
+            AppSettings.setBlastemEnabled(context, false)
+        }
+    }
+
+    @Test
     fun pauseBladeQuitFits() {
         val entry = GameEntry(
             id = "1",

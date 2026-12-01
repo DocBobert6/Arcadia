@@ -17,6 +17,14 @@ import java.security.MessageDigest
  * Save flow: on load, any stored SRAM / backup-RAM / RTC is written
  * back into the core; on pause and on stop, the core's current
  * memory is written out to the per-game save folder.
+ *
+ * Phase 3: [coreFile] is the core to load ([Cores.GPGX_FILE] or
+ * [Cores.BLASTEM_FILE]). Genesis Plus GX options (CoreOptions)
+ * are GPGX-only and are NOT sent to BlastEm — its own option keys
+ * are different, and an unknown key is ignored by the core
+ * anyway, so sending them would be noise, not a setting. The
+ * bridge-side Butterworth is core-agnostic (it shapes the audio
+ * batch, whichever core produced it) and still applies.
  */
 class GameSession(
     private val context: Context,
@@ -24,6 +32,7 @@ class GameSession(
     private val stagedFile: File,
     private val view: GameView,
     private val onError: (String) -> Unit,
+    private val coreFile: String = Cores.GPGX_FILE,
 ) {
     @Volatile var running = false
         private set
@@ -61,13 +70,21 @@ class GameSession(
         }
         val biosDir = File(context.filesDir, "bios")
         if (!biosDir.exists()) biosDir.mkdirs()
-        if (!Bridge.nativeInit(biosDir.absolutePath, context.applicationInfo.nativeLibraryDir)) {
+        val coreId = if (coreFile == Cores.BLASTEM_FILE) Cores.BLASTEM_ID else Cores.GPGX_ID
+        DiagnosticsCapture.logI("core ${Cores.displayName(coreId)} file=$coreFile")
+        if (!Bridge.nativeInit(biosDir.absolutePath, context.applicationInfo.nativeLibraryDir, coreFile)) {
             DiagnosticsCapture.logE("load failed: core init ${Bridge.nativeLastError()}")
             DiagnosticsCapture.endSession(0, false)
             onError("Core failed to start: ${Bridge.nativeLastError()}")
             return false
         }
-        for ((key, value) in CoreOptions.DEFAULTS) Bridge.nativeSetOption(key, value)
+        // Genesis Plus GX options only: BlastEm does not know
+        // these keys (see the class header). DEFAULTS stay
+        // GPGX-only too — BlastEm registers its own defaults
+        // through SET_VARIABLES and runs them.
+        if (coreId == Cores.GPGX_ID) {
+            for ((key, value) in CoreOptions.DEFAULTS) Bridge.nativeSetOption(key, value)
+        }
         // v0.2.1 audio: the three research steps, each behind its
         // own toggle in Settings → Audio. Applied at session
         // start — Settings is not reachable while a game is
@@ -81,14 +98,19 @@ class GameSession(
         // Butterworth is bridge-side and replaces the core
         // filter, never stacks. Sega CD is never filtered
         // (CD-DA is mastered audio) — see CoreOptions.
+        // Phase 3: the core low-pass and Nuked are GPGX option
+        // keys, so they are skipped for BlastEm entirely; the
+        // bridge-side Butterworth below still applies to it.
         val strength = AppSettings.lowpassStrength(context)
-        for ((key, value) in CoreOptions.audioOptions(
-            entry.system,
-            AppSettings.lowpassEnabled(context),
-            strength,
-            AppSettings.nukedEnabled(context),
-            AppSettings.butterworthEnabled(context),
-        )) Bridge.nativeSetOption(key, value)
+        if (coreId == Cores.GPGX_ID) {
+            for ((key, value) in CoreOptions.audioOptions(
+                entry.system,
+                AppSettings.lowpassEnabled(context),
+                strength,
+                AppSettings.nukedEnabled(context),
+                AppSettings.butterworthEnabled(context),
+            )) Bridge.nativeSetOption(key, value)
+        }
         // Wedge instrumentation (v0.1.2 diagnosis): the staged
         // ROM's size + SHA-256 at load, so a wedge can be tied to
         // the exact file the core was running. v0.1.6: the same
@@ -126,7 +148,7 @@ class GameSession(
             sampleRate,
         )
         DiagnosticsCapture.logI(
-            "audio lowpass=${AppSettings.lowpassEnabled(context)} " +
+            "audio core=$coreId lowpass=${AppSettings.lowpassEnabled(context)} " +
                 "strength=$strength nuked=${AppSettings.nukedEnabled(context)} " +
                 "butterworth=${AppSettings.butterworthEnabled(context)} " +
                 "system=${entry.system} sampleRate=$sampleRate",

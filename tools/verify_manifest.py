@@ -160,9 +160,20 @@ def main():
             print(f"FAIL: core .so missing from APK: {core_entry}")
             sys.exit(1)
         core_size = z.getinfo(core_entry).file_size
+        # Phase 3: the BlastEm core must be present too — same
+        # lib-prefixed rule (checked above for every .so).
+        blastem_entry = "lib/arm64-v8a/libblastem_libretro_android.so"
+        if blastem_entry not in names_in_apk:
+            print(f"FAIL: BlastEm core .so missing from APK: {blastem_entry}")
+            sys.exit(1)
+        blastem_size = z.getinfo(blastem_entry).file_size
     print(f"core .so present in APK: {core_entry} ({core_size} bytes)")
+    print(f"BlastEm .so present in APK: {blastem_entry} ({blastem_size} bytes)")
     if core_size < 1_000_000:
         print(f"FAIL: core .so implausibly small: {core_size} bytes")
+        sys.exit(1)
+    if blastem_size < 1_000_000:
+        print(f"FAIL: BlastEm .so implausibly small: {blastem_size} bytes")
         sys.exit(1)
 
     # v0.2.2: INTERNET is declared for one thing only — box-art

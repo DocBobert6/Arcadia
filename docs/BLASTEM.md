@@ -1,11 +1,13 @@
-# BlastEm — Phase 3 option, not in v1
+# BlastEm — Phase 3 option, bundled since v0.3.0
 
 ## Status
 
 - Android arm64 build confirmed live on the libretro buildbot
   (2026-11-30): `blastem_libretro_android.so.zip` in the nightly
   android arm64-v8a listing, built 2026-11-30 08:28.
-- Genesis-only accuracy option, Phase 3, behind an On/Off toggle:
+- Bundled since v0.3.0 (nightly 2026-12-01, SHA-256 in
+  core/CORE-PIN.md): `core/libblastem_libretro_android.so`,
+  Genesis-only accuracy option, Phase 3, behind an On/Off toggle:
   Settings → Cores → BlastEm for Genesis: On / Off. Default Off —
   Genesis Plus GX stays the default for compatibility and speed.
 - Toggle On: BlastEm appears as a per-game core choice (Game → Core:

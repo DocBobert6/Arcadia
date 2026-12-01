@@ -6,6 +6,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -84,7 +85,8 @@ fun SettingsScreen(
                 SettingsPage.APPEARANCE -> SettingsAppearance(ink) { page = SettingsPage.MAIN }
                 SettingsPage.LIBRARY -> SettingsLibrary(ink) { page = SettingsPage.MAIN }
                 SettingsPage.BIOS -> SettingsBios(ink) { page = SettingsPage.MAIN }
-                SettingsPage.CONTROLS -> SettingsControls(ink) { page = SettingsPage.MAIN }
+                SettingsPage.CONTROLS -> SettingsControls(ink, onOpenOverlayEditor = { page = SettingsPage.OVERLAY_EDITOR }) { page = SettingsPage.MAIN }
+                SettingsPage.OVERLAY_EDITOR -> SettingsOverlayEditor(ink) { page = SettingsPage.CONTROLS }
                 SettingsPage.AUDIO -> SettingsAudio(ink) { page = SettingsPage.MAIN }
                 SettingsPage.CORES -> SettingsCores(ink) { page = SettingsPage.MAIN }
                 SettingsPage.BACKUP -> SettingsBackup(ink) { page = SettingsPage.MAIN }
@@ -97,7 +99,7 @@ fun SettingsScreen(
 }
 
 private enum class SettingsPage {
-    MAIN, APPEARANCE, LIBRARY, BIOS, CONTROLS, AUDIO, CORES, BACKUP, ABOUT, DIAGNOSTICS, HELP
+    MAIN, APPEARANCE, LIBRARY, BIOS, CONTROLS, OVERLAY_EDITOR, AUDIO, CORES, BACKUP, ABOUT, DIAGNOSTICS, HELP
 }
 
 @Composable
@@ -126,7 +128,7 @@ private fun SettingsHub(ink: Color, onOpen: (SettingsPage) -> Unit) {
     CheckerStrip()
     Spacer(Modifier.height(6.dp))
     StripedRow {
-        ArcadiaHeadline("Arcadia 0.2.3", ink, 20)
+        ArcadiaHeadline("Arcadia 0.3.0", ink, 20)
     }
     HubRow("Appearance", "Theme, display, CRT shaders", ink) { onOpen(SettingsPage.APPEARANCE) }
     HubRow("Library", "Games folder, covers folder, art cache", ink) { onOpen(SettingsPage.LIBRARY) }
@@ -135,7 +137,7 @@ private fun SettingsHub(ink: Color, onOpen: (SettingsPage) -> Unit) {
     HubRow("Audio", "Low-pass, Nuked FM, Butterworth filters", ink) { onOpen(SettingsPage.AUDIO) }
     HubRow("Cores", "Genesis Plus GX info", ink) { onOpen(SettingsPage.CORES) }
     HubRow("Backup", "What is kept, export settings", ink) { onOpen(SettingsPage.BACKUP) }
-    HubRow("About", "Arcadia 0.2.3, licences, trademark", ink) { onOpen(SettingsPage.ABOUT) }
+    HubRow("About", "Arcadia 0.3.0, licences, trademark", ink) { onOpen(SettingsPage.ABOUT) }
     HubRow("Diagnostics", "Library scan, diagnostics capture", ink) { onOpen(SettingsPage.DIAGNOSTICS) }
     HubRow("Help", "Run setup again", ink) { onOpen(SettingsPage.HELP) }
 }
@@ -190,10 +192,51 @@ private fun SettingsAppearance(ink: Color, onBack: () -> Unit) {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             ArcadiaHeadline("Display — CRT shader", ink, 20)
             ArcadiaBody(
-                "CRT shaders: Off. They are optional per-console presets to try later — " +
-                    "Phase 3. Sharp integer-scaled pixels are Arcadia's reference image.",
+                "Optional, per console, OFF by default. Sharp integer-scaled pixels " +
+                    "are Arcadia's reference image; a preset is an authenticity layer " +
+                    "for the set a player actually had that year — never one generic " +
+                    "“retro” filter. Game Gear gets an LCD simulation, not a CRT preset.",
                 ink,
             )
+        }
+    }
+    // Phase 3: one preset per console, remembered separately.
+    // Each console offers Off and its own era preset only.
+    for (system in GameSystem.entries) {
+        val preset = CrtPresets.presetFor(system)
+        var chosen by remember(system) {
+            mutableStateOf(AppSettings.crtPreset(context, system))
+        }
+        StripedRow {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                ArcadiaHeadline(system.label, ink, 20)
+                ArcadiaBody(CrtPresets.description(preset), ArcadiaTokens.Slate, 13)
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(modifier = Modifier.weight(1f)) {
+                        ChoiceBlade(
+                            "Off — sharp",
+                            chosen == CrtPreset.OFF,
+                            compact = true,
+                        ) {
+                            chosen = CrtPreset.OFF
+                            AppSettings.setCrtPreset(context, system, chosen)
+                        }
+                    }
+                    Box(modifier = Modifier.weight(1f)) {
+                        ChoiceBlade(
+                            preset.label,
+                            chosen == preset,
+                            compact = true,
+                        ) {
+                            chosen = preset
+                            AppSettings.setCrtPreset(context, system, chosen)
+                        }
+                    }
+                }
+            }
         }
     }
     Spacer(Modifier.height(8.dp))
@@ -339,10 +382,21 @@ private fun SettingsBios(ink: Color, onBack: () -> Unit) {
 }
 
 @Composable
-private fun SettingsControls(ink: Color, onBack: () -> Unit) {
+private fun SettingsControls(
+    ink: Color,
+    onOpenOverlayEditor: () -> Unit,
+    onBack: () -> Unit,
+) {
     val context = LocalContext.current
     var input by remember { mutableStateOf(AppSettings.primaryInput(context)) }
     var haptics by remember { mutableStateOf(AppSettings.hapticsEnabled(context)) }
+    var strength by remember { mutableStateOf(AppSettings.hapticsStrength(context)) }
+
+    fun setStrength(value: Int) {
+        val v = value.coerceIn(0, 100)
+        strength = v
+        AppSettings.setHapticsStrength(context, v)
+    }
 
     SettingsHeading("Controls", ink)
     ArcadiaBody("Primary input", ink)
@@ -375,12 +429,23 @@ private fun SettingsControls(ink: Color, onBack: () -> Unit) {
             ArcadiaBody(
                 "D-pad bottom-left + the console's action buttons in a column " +
                     "bottom-right + Start, on the edges of the screen, clear of " +
-                    "the game picture. Per-console overlays (6-button Genesis pad, " +
-                    "Game Gear layout) arrive in Phase 3.",
+                    "the game picture. Genesis and Sega CD use the 6-button pad " +
+                    "(X / Y / Z + Mode in a second column). Move, resize and " +
+                    "change the opacity of the overlay per console in the editor below.",
                 ink,
             )
         }
     }
+    BladeButton(
+        "Overlay editor…",
+        onClick = onOpenOverlayEditor,
+        modifier = Modifier.fillMaxWidth(),
+    )
+    // Phase 3 haptics: per CONTROL, not per console (see
+    // docs/HAPTICS-PLAN.md). The master toggle, a global
+    // strength (0-100, default Light 50) and a per-console
+    // override per console. Each control's feel is in the map
+    // (HapticMap) — the device feel gate judges it per control.
     StripedRow {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -390,8 +455,13 @@ private fun SettingsControls(ink: Color, onBack: () -> Unit) {
             Column(modifier = Modifier.weight(1f)) {
                 ArcadiaHeadline("Haptics", ink, 20)
                 ArcadiaBody(
-                    "Master toggle. Per-control feel, adjustable per console, " +
-                        "arrives in Phase 3.",
+                    "Master toggle. Each control feels different: D-pad tick, " +
+                        "Genesis Snap vs Crisp clicks, Start light click, SMS Pause " +
+                        "longer and firmer, Mode a very light tick, save double tick, " +
+                        "load and menu single ticks, warnings the only vibrate. " +
+                        "Release is each control's own lighter tick, never silent, " +
+                        "never a second click. Silence only for D-pad hold, " +
+                        "scrolling, fast-forward and non-control events.",
                     ArcadiaTokens.Slate, 13,
                 )
             }
@@ -400,6 +470,214 @@ private fun SettingsControls(ink: Color, onBack: () -> Unit) {
             })
         }
     }
+    StripedRow {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            ArcadiaHeadline("Haptics strength", ink, 20)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TextBlade(
+                    "-",
+                    onClick = { setStrength(strength - 10) },
+                    enabled = haptics,
+                )
+                BladeSlider(
+                    value = strength,
+                    range = 0..100,
+                    onValueChange = { setStrength(it) },
+                    modifier = Modifier.weight(1f),
+                    enabled = haptics,
+                )
+                TextBlade(
+                    "+",
+                    onClick = { setStrength(strength + 10) },
+                    enabled = haptics,
+                )
+            }
+            ArcadiaBody(
+                "Strength $strength — 50 is Light, the default. 0 is silent.",
+                ink,
+            )
+        }
+    }
+    // Per-console override: on, and that console uses its own
+    // strength instead of the global one.
+    for (system in GameSystem.entries) {
+        var override by remember(system) {
+            mutableStateOf(AppSettings.hapticsOverrideEnabled(context, system))
+        }
+        var perStrength by remember(system) {
+            mutableStateOf(AppSettings.hapticsStrengthFor(context, system))
+        }
+        StripedRow {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    ArcadiaHeadline("${system.label} override", ink, 20)
+                    BladeSwitch(checked = override, onToggle = {
+                        override = it
+                        AppSettings.setHapticsOverrideEnabled(context, system, it)
+                    })
+                }
+                if (override) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        TextBlade(
+                            "-",
+                            onClick = {
+                                val v = (perStrength - 10).coerceIn(0, 100)
+                                perStrength = v
+                                AppSettings.setHapticsStrengthFor(context, system, v)
+                            },
+                            enabled = haptics,
+                        )
+                        BladeSlider(
+                            value = perStrength,
+                            range = 0..100,
+                            onValueChange = {
+                                perStrength = it
+                                AppSettings.setHapticsStrengthFor(context, system, it)
+                            },
+                            modifier = Modifier.weight(1f),
+                            enabled = haptics,
+                        )
+                        TextBlade(
+                            "+",
+                            onClick = {
+                                val v = (perStrength + 10).coerceIn(0, 100)
+                                perStrength = v
+                                AppSettings.setHapticsStrengthFor(context, system, v)
+                            },
+                            enabled = haptics,
+                        )
+                    }
+                    ArcadiaBody("Strength $perStrength for ${system.label}.", ink)
+                }
+            }
+        }
+    }
+    Spacer(Modifier.height(8.dp))
+    BackBlade(onBack)
+}
+
+/**
+ * Overlay editor (Phase 3, Settings → Controls → Overlay):
+ * move / resize / opacity per console, like HowlingDog. One
+ * console at a time; the layout is remembered separately per
+ * console and takes effect the next time a game launches. The
+ * sliders are clamped (see OverlayLayout) so no position can
+ * push a button onto the game picture or off the screen.
+ */
+@Composable
+private fun SettingsOverlayEditor(ink: Color, onBack: () -> Unit) {
+    val context = LocalContext.current
+    var system by remember { mutableStateOf(GameSystem.GENESIS) }
+    var layout by remember(system) {
+        mutableStateOf(AppSettings.overlayLayout(context, system))
+    }
+
+    fun save(next: OverlayLayout) {
+        layout = next.clamped()
+        AppSettings.setOverlayLayout(context, system, layout)
+    }
+
+    @Composable
+    fun stepper(
+        label: String,
+        value: Int,
+        range: IntRange,
+        unit: String,
+        onChange: (Int) -> Unit,
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            ArcadiaBody("$label: $value$unit", ink)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextBlade("-", onClick = { onChange((value - 4).coerceIn(range)) })
+                TextBlade("+", onClick = { onChange((value + 4).coerceIn(range)) })
+            }
+        }
+    }
+
+    SettingsHeading("Overlay editor", ink)
+    ArcadiaBody(
+        "Move, resize and change the opacity of the touch overlay — " +
+            "per console, remembered separately. Applies the next time " +
+            "you launch a game on that console. The buttons always stay " +
+            "clear of the game picture.",
+        ink,
+    )
+    ArcadiaBody("Console", ink)
+    for (s in GameSystem.entries) {
+        ChoiceBlade(s.label, system == s) {
+            system = s
+            layout = AppSettings.overlayLayout(context, s)
+        }
+    }
+    StripedRow {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            ArcadiaHeadline(system.label, ink, 20)
+            stepper(
+                "D-pad left/right", layout.dpadDxDp,
+                OverlayLayout.DPAD_DX_MIN..OverlayLayout.DPAD_DX_MAX, " dp",
+            ) { save(layout.copy(dpadDxDp = it)) }
+            stepper(
+                "D-pad up/down", layout.dpadDyDp,
+                OverlayLayout.DY_MIN..OverlayLayout.DY_MAX, " dp",
+            ) { save(layout.copy(dpadDyDp = it)) }
+            stepper(
+                "Buttons left/right", layout.actionDxDp,
+                OverlayLayout.ACTION_DX_MIN..OverlayLayout.ACTION_DX_MAX, " dp",
+            ) { save(layout.copy(actionDxDp = it)) }
+            stepper(
+                "Buttons up/down", layout.actionDyDp,
+                OverlayLayout.DY_MIN..OverlayLayout.DY_MAX, " dp",
+            ) { save(layout.copy(actionDyDp = it)) }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                ArcadiaBody("Size: ${(layout.scale * 100).toInt()}%", ink)
+                BladeSlider(
+                    value = (layout.scale * 100).toInt(),
+                    range = 75..115,
+                    onValueChange = { save(layout.copy(scale = it / 100f)) },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                ArcadiaBody("Opacity: ${(layout.opacity * 100).toInt()}%", ink)
+                BladeSlider(
+                    value = (layout.opacity * 100).toInt(),
+                    range = 30..100,
+                    onValueChange = { save(layout.copy(opacity = it / 100f)) },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+    }
+    BladeButton(
+        "Reset ${system.label} layout",
+        onClick = { save(OverlayLayout.DEFAULT) },
+        primary = false,
+        modifier = Modifier.fillMaxWidth(),
+    )
     Spacer(Modifier.height(8.dp))
     BackBlade(onBack)
 }
@@ -571,6 +849,9 @@ private fun SettingsAudio(ink: Color, onBack: () -> Unit) {
 
 @Composable
 private fun SettingsCores(ink: Color, onBack: () -> Unit) {
+    val context = LocalContext.current
+    var blastem by remember { mutableStateOf(AppSettings.blastemEnabled(context)) }
+
     SettingsHeading("Cores", ink)
     StripedRow {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -582,14 +863,35 @@ private fun SettingsCores(ink: Color, onBack: () -> Unit) {
             )
         }
     }
+    // Phase 3: BlastEm, the Genesis-only accuracy option, behind
+    // its On/Off toggle (default Off). On, a Genesis game offers
+    // a per-game choice on its game page, remembered per game.
+    // Off, BlastEm is hidden and every Genesis game uses Genesis
+    // Plus GX; a game set to BlastEm falls back and picks its
+    // choice back up if the toggle returns. Never Sega CD in v1
+    // (partial CD/32X coverage, broken audio — GPGX stays the
+    // Sega CD engine). Keep-both vs choose-one is Robert's call
+    // after his device test; this toggle only.
     StripedRow {
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            ArcadiaHeadline("BlastEm", ink, 20)
-            ArcadiaBody(
-                "A second Genesis core, behind an on/off toggle, is Phase 3 — " +
-                    "it is not in this build, and no code here assumes either outcome.",
-                ink,
-            )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                ArcadiaHeadline("BlastEm", ink, 20)
+                ArcadiaBody(
+                    "A second Genesis core — the accuracy option. " +
+                        "${Cores.BLASTEM_NAME} ${Cores.BLASTEM_VERSION}, " +
+                        "libretro buildbot nightly, Android arm64. " +
+                        "Genesis only, never Sega CD. Turn it on and each " +
+                        "Genesis game offers a core choice on its game page.",
+                    ArcadiaTokens.Slate, 13,
+                )
+            }
+            BladeSwitch(checked = blastem, onToggle = {
+                blastem = it; AppSettings.setBlastemEnabled(context, it)
+            })
         }
     }
     Spacer(Modifier.height(8.dp))
@@ -619,6 +921,18 @@ private fun SettingsBackup(ink: Color, onBack: () -> Unit) {
                 put("audioLowpassStrength", AppSettings.lowpassStrength(context))
                 put("audioNukedEnabled", AppSettings.nukedEnabled(context))
                 put("audioButterworthEnabled", AppSettings.butterworthEnabled(context))
+                // v0.3.0: BlastEm toggle, haptics strength, and the
+                // per-console CRT presets. Overlay layouts and
+                // per-game core choices are per-console / per-game
+                // and are not part of this export.
+                put("blastemEnabled", AppSettings.blastemEnabled(context))
+                put("hapticsStrength", AppSettings.hapticsStrength(context))
+                for (system in GameSystem.entries) {
+                    put(
+                        "crt-${system.name}",
+                        AppSettings.crtPreset(context, system).name,
+                    )
+                }
                 put("onboardingDone", AppSettings.onboardingDone(context))
             }
             context.contentResolver.openOutputStream(uri)?.use { out ->
@@ -663,7 +977,7 @@ private fun SettingsAbout(ink: Color, onBack: () -> Unit) {
     SettingsHeading("About", ink)
     StripedRow {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            ArcadiaHeadline("Arcadia 0.2.3", ink, 20)
+            ArcadiaHeadline("Arcadia 0.3.0", ink, 20)
             ArcadiaBody(
                 "Arcadia is unofficial and is not affiliated with or endorsed by Sega. " +
                     "Sega, Genesis, Mega Drive, Master System, Game Gear, Sega CD and " +
@@ -673,7 +987,8 @@ private fun SettingsAbout(ink: Color, onBack: () -> Unit) {
             )
             ArcadiaBody(
                 "Core: ${CoreOptions.CORE_NAME} ${CoreOptions.CORE_VERSION} " +
-                    "(${CoreOptions.CORE_PIN}).",
+                    "(${CoreOptions.CORE_PIN}). " +
+                    "Second core: ${Cores.BLASTEM_NAME} ${Cores.BLASTEM_VERSION}.",
                 ink,
             )
         }
