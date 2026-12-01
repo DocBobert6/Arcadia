@@ -154,8 +154,10 @@ class ArcadiaUiTest {
         composeRule.onAllNodesWithText("DIAGNOSTICS").assertCountEquals(1)
     }
 
+    // One test per step: createComposeRule's setContent can only
+    // be called once per test, so the four steps are four tests.
     @Test
-    fun onboardingHasFiveStepsAndNoControlsStep() {
+    fun onboardingStep1Welcome() {
         // Step 1 (Welcome): the wordmark step, action visible.
         // "SET UP ARCADIA" appears twice: the header headline
         // and the action blade. The step label is body text, so
@@ -164,16 +166,28 @@ class ArcadiaUiTest {
         composeRule.onAllNodesWithText("Step 1 of 5").assertCountEquals(1)
         composeRule.onAllNodesWithText("SET UP ARCADIA").assertCountEquals(2)
         composeRule.onAllNodesWithText("SKIP FOR NOW").assertCountEquals(1)
+    }
+
+    @Test
+    fun onboardingStep3BiosHasNoSg1000() {
         // Step 3 (BIOS): six rows, no SG-1000, regions named.
         composeRule.setContent { OnboardingScreen(onFinish = {}, startStep = 2) }
         composeRule.onAllNodesWithText("Step 3 of 5").assertCountEquals(1)
         composeRule.onAllNodesWithText("CONTINUE").assertCountEquals(1)
         composeRule.onAllNodesWithText("SG-1000").assertCountEquals(0)
+    }
+
+    @Test
+    fun onboardingStep4BoxArtOffersOnlineFetch() {
         // Step 4 (Box art): the online-fetch option is the default.
         composeRule.setContent { OnboardingScreen(onFinish = {}, startStep = 3) }
         composeRule.onAllNodesWithText("Step 4 of 5").assertCountEquals(1)
         composeRule.onAllNodesWithText("COVERS FOLDER + ONLINE FETCH + GENERATED COVERS").assertCountEquals(1)
         composeRule.onAllNodesWithText("CONTINUE").assertCountEquals(1)
+    }
+
+    @Test
+    fun onboardingStep5DisplayIsLastNoControlsStep() {
         // Step 5 (Display & theme): no Controls step after it.
         composeRule.setContent { OnboardingScreen(onFinish = {}, startStep = 4) }
         composeRule.onAllNodesWithText("Step 5 of 5").assertCountEquals(1)
