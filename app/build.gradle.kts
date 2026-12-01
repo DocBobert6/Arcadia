@@ -31,6 +31,11 @@ android {
     }
     buildFeatures {
         compose = true
+        // v0.1.6: DiagnosticsCapture reads the app version from
+        // BuildConfig (reliable on device and under Robolectric,
+        // where PackageManager's versionName can be null). AGP 8
+        // does not generate BuildConfig unless asked.
+        buildConfig = true
     }
     testOptions {
         unitTests.isIncludeAndroidResources = true
