@@ -2,8 +2,10 @@ package app.arcadia
 
 import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -84,7 +86,8 @@ class ArcadiaUiTest {
         composeRule.setContent {
             LibraryScreen(onOpenGame = {}, onSettings = {})
         }
-        composeRule.onNodeWithText("ARCADIA").assertIsDisplayed()
+        // "ARCADIA" appears twice: the header headline and the rail.
+        composeRule.onAllNodesWithText("ARCADIA").assertCountEquals(2)
         composeRule.onNodeWithText("SG-1000").assertIsDisplayed()
         composeRule.onNodeWithText("MASTER SYSTEM").assertIsDisplayed()
         composeRule.onNodeWithText("GAME GEAR").assertIsDisplayed()
@@ -114,10 +117,13 @@ class ArcadiaUiTest {
                 onSearch = {},
             )
         }
-        composeRule.onNodeWithText("SONIC THE HEDGEHOG 2").assertIsDisplayed()
+        // The title appears twice: the cover panel and the headline.
+        // The spec-strip core value is NOT uppercased (it is a fact,
+        // not a headline), so it reads "Genesis Plus GX".
+        composeRule.onAllNodesWithText("SONIC THE HEDGEHOG 2").assertCountEquals(2)
         composeRule.onNodeWithText("PLAY").assertIsDisplayed()
         composeRule.onNodeWithText("BACK TO SHELF").assertIsDisplayed()
-        composeRule.onNodeWithText("GENESIS PLUS GX").assertIsDisplayed()
+        composeRule.onNodeWithText("Genesis Plus GX").assertIsDisplayed()
     }
 
     @Test
@@ -125,7 +131,8 @@ class ArcadiaUiTest {
         composeRule.setContent {
             SettingsScreen(onBack = {}, onSearch = {})
         }
-        composeRule.onNodeWithText("SETTINGS").assertIsDisplayed()
+        // "SETTINGS" appears twice: the page heading and the rail.
+        composeRule.onAllNodesWithText("SETTINGS").assertCountEquals(2)
         composeRule.onNodeWithText("ABOUT").assertIsDisplayed()
         composeRule.onNodeWithText("ARCADIA 0.1.5").assertIsDisplayed()
         composeRule.onNodeWithText("BIOS — SEGA CD").assertIsDisplayed()
