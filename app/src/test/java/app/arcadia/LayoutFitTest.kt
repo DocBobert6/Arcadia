@@ -42,25 +42,47 @@ import org.robolectric.annotation.Config
  * density-2.625 viewport).
  *
  * Device model: Pixel 10a landscape, 2424x1080 px at density
- * 2.625 -> a 923dp x 411dp window. The usable budget is 371dp
- * of layout height: 411 minus the ~24dp status bar (applied by
- * the screens' own statusBarsPadding) minus the ~16dp gesture
- * navigation zone at the bottom, which the app does not pad
- * for. Each screen is composed inside a fixed 923x371dp Box —
- * the Box height is the usable budget, so a primary action
- * whose measured bottom exceeds 371dp is, on the device, below
- * the gesture zone (test bottom + 24dp status = device bottom,
- * which must stay <= 395dp = 411 - 16). Bounds come from the
- * semantics tree ([fetchSemanticsNode] reports a node's layout
- * bounds even when it overflows its parent — Compose does not
- * clip by default — so an overflowing button measures past the
- * budget instead of silently vanishing). No assertIsDisplayed:
- * Robolectric's test window is smaller than a landscape phone
- * frame, so displayed-ness is not the check; the measured
- * bottom edge is.
+ * 2.625 -> a 923dp x 411dp window. The fit budget is 395dp:
+ * 411 minus the ~16dp gesture navigation zone at the bottom,
+ * which the app does not pad for. The status bar is NOT
+ * subtracted from the Box: each screen applies its own
+ * statusBarsPadding, so the test Box is 923x395dp and the
+ * screens inset themselves inside it, exactly as on device.
+ *
+ * MEASUREMENT — read this before trusting any number here.
+ * `boundsInRoot` CLIPS: the AndroidX SemanticsNode docs say
+ * it is "with clipping applied. To get the bounds with no
+ * clipping applied, use Rect([positionInRoot], [size].toSize())"
+ * — and `positionInRoot` is documented unclipped. The v0.2.2
+ * baseline run proved it empirically: nodes below the root
+ * measured 0.0dp (IMPORT BIOS FILE, Continue, LOAD STATE,
+ * Quit all read 0.0 on the old layout while the headline read
+ * a real 118.0dp), so every fit test passed vacuously on the
+ * failing layout. This file therefore measures every bottom
+ * as `positionInRoot.y + size.height` — unclipped — in the
+ * merged tree (a clickable BladeButton merges its text, so
+ * the merged node IS the button and its size is the button's
+ * size). The tile decomposition uses the UNMERGED tree, where
+ * each AText/Image is its own node, because in the merged
+ * tree every child reports the clickable tile's bounds.
+ *
+ * Environment note: Robolectric's status-bar inset is ~32dp
+ * (pinned by two independent anchors on the old layout —
+ * headline bottom 118.0dp and RESUME bottom 210.0dp both
+ * reconcile with statusBarsPadding = 32dp and the
+ * component models), against ~24dp on the device. The test
+ * is therefore ~8dp STRICTER than the device: a bottom that
+ * measures <= 395dp here measures ~387dp on the phone. The
+ * fix is sized with margin on top of that (target test
+ * bottoms <= ~370dp), so the 8dp offset and any font-metric
+ * drift cannot flip a pass into a device failure.
+ *
+ * No assertIsDisplayed: Robolectric's test window is smaller
+ * than a landscape phone frame, so displayed-ness is not the
+ * check; the measured bottom edge is.
  *
  * Discrimination: this file was pushed against the v0.2.2
- * layout first (test-only commit) and CI went red on exactly
+ * layout first (test-only commits) and CI went red on exactly
  * the screens Robert's screenshots show failing — Steps 3, 4,
  * 5, the pause blade and the cart tile — while Steps 1, 2 and
  * the game page stayed green. The same file, unchanged, goes
@@ -78,8 +100,10 @@ class LayoutFitTest {
         /** Pixel 10a landscape window, dp. */
         const val DEVICE_WIDTH_DP = 923f
         const val DEVICE_HEIGHT_DP = 411f
-        /** Usable layout height: 411 - 24 status - 16 gesture nav. */
-        const val USABLE_HEIGHT_DP = 371f
+        /** Fit budget: 411 - 16 gesture nav. The Box is this
+         *  tall; the screens' own statusBarsPadding accounts
+         *  for the status bar inside it, as on device. */
+        const val FIT_BUDGET_DP = 395f
         /** Shelf tile budget: the shelf strip is ~217dp tall in
          *  the compacted library (measured from the device
          *  screenshot: shelf top ~195dp, caption top ~385dp,
@@ -92,11 +116,20 @@ class LayoutFitTest {
 
     private fun pxToDp(px: Float): Float = px / composeRule.density.density
 
-    /** The lowest bottom edge, in dp, of any node with this text. */
+    /** Unclipped bottom edge, in dp, of a semantics node:
+     *  positionInRoot.y + size.height (see the header — the
+     *  clipped boundsInRoot zeroes out anything that overflows
+     *  the root, which is exactly the failure this file exists
+     *  to catch). */
+    private fun nodeBottomDp(node: androidx.compose.ui.semantics.SemanticsNode): Float =
+        pxToDp(node.positionInRoot.y + node.size.height.toFloat())
+
+    /** The lowest bottom edge, in dp, of any node with this text
+     *  (merged tree: the node is the button/blade itself). */
     private fun maxBottomDp(text: String): Float {
         val nodes = composeRule.onAllNodesWithText(text).fetchSemanticsNodes()
         assertTrue("expected a node with text \"$text\"", nodes.isNotEmpty())
-        return nodes.maxOf { pxToDp(it.boundsInRoot.bottom) }
+        return nodes.maxOf { nodeBottomDp(it) }
     }
 
     private fun assertFits(vararg texts: String) {
@@ -104,15 +137,15 @@ class LayoutFitTest {
             val bottom = maxBottomDp(text)
             assertTrue(
                 "\"$text\" bottom ${"%.1f".format(bottom)}dp exceeds " +
-                    "usable height ${USABLE_HEIGHT_DP}dp",
-                bottom <= USABLE_HEIGHT_DP,
+                    "fit budget ${FIT_BUDGET_DP}dp",
+                bottom <= FIT_BUDGET_DP,
             )
         }
     }
 
     private fun deviceBox(content: @androidx.compose.runtime.Composable () -> Unit) {
         composeRule.setContent {
-            Box(modifier = Modifier.size(DEVICE_WIDTH_DP.dp, USABLE_HEIGHT_DP.dp)) {
+            Box(modifier = Modifier.size(DEVICE_WIDTH_DP.dp, FIT_BUDGET_DP.dp)) {
                 content()
             }
         }
@@ -130,9 +163,9 @@ class LayoutFitTest {
     @Test
     fun diagnosticBoundsAreNotClipped() {
         // Control experiment: a marker laid out 400dp down
-        // inside the 371dp device box must MEASURE at ~413dp
-        // bottom. If semantics bounds were clipped to the root,
-        // it would measure 371dp — and every fit assertion in
+        // inside the 395dp device box must MEASURE at ~413dp
+        // bottom. If the measurement were clipped to the root,
+        // it would measure 395dp — and every fit assertion in
         // this file would be vacuous.
         deviceBox {
             Column {
@@ -157,7 +190,7 @@ class LayoutFitTest {
         assertTrue(
             "DIAGNOSTIC step3 headline=${"%.1f".format(headline)}dp " +
                 "import=${"%.1f".format(import)}dp " +
-                "continue=${"%.1f".format(cont)}dp (budget 371dp)",
+                "continue=${"%.1f".format(cont)}dp (budget 395dp)",
             false,
         )
     }
@@ -171,7 +204,7 @@ class LayoutFitTest {
         assertTrue(
             "DIAGNOSTIC step5 headline=${"%.1f".format(headline)}dp " +
                 "scaling=${"%.1f".format(scaling)}dp " +
-                "continue=${"%.1f".format(cont)}dp (budget 371dp)",
+                "continue=${"%.1f".format(cont)}dp (budget 395dp)",
             false,
         )
     }
@@ -210,7 +243,7 @@ class LayoutFitTest {
         assertTrue(
             "DIAGNOSTIC pause resume=${"%.1f".format(resume)}dp " +
                 "load=${"%.1f".format(load)}dp " +
-                "quit=${"%.1f".format(quit)}dp (budget 371dp)",
+                "quit=${"%.1f".format(quit)}dp (budget 395dp)",
             false,
         )
     }
@@ -220,7 +253,10 @@ class LayoutFitTest {
         // TEMPORARY: decompose the old tile's measured height
         // (329dp with art, 247dp generated — both ~43dp taller
         // than the component model) so the fixed tile's budget
-        // is set from measured parts, not arithmetic.
+        // is set from measured parts, not arithmetic. Unmerged
+        // tree: each child is its own node here, unlike the
+        // merged tree where every child reports the tile's
+        // bounds.
         val art = Bitmap.createBitmap(300, 400, Bitmap.Config.ARGB_8888)
         deviceBox {
             CartTile(
@@ -231,17 +267,27 @@ class LayoutFitTest {
             )
         }
         val tile = composeRule.onNodeWithTag("cart-tile").fetchSemanticsNode()
+        val tileHeight = pxToDp(tile.size.height.toFloat())
         val artNode = composeRule
-            .onNodeWithContentDescription("Sonic The Hedgehog 2 box art")
+            .onNodeWithContentDescription(
+                "Sonic The Hedgehog 2 box art", useUnmergedTree = true,
+            )
             .fetchSemanticsNode()
-        val label = maxBottomDp("GENESIS / MEGA DRIVE")
-        val title = maxBottomDp("SONIC THE HEDGEHOG 2")
+        val labelNode = composeRule
+            .onNodeWithText("GENESIS / MEGA DRIVE", useUnmergedTree = true)
+            .fetchSemanticsNode()
+        val titleNode = composeRule
+            .onNodeWithText("SONIC THE HEDGEHOG 2", useUnmergedTree = true)
+            .fetchSemanticsNode()
+        val stripeH = pxToDp(labelNode.size.height.toFloat()) + 10f
+        val titleH = pxToDp(titleNode.size.height.toFloat()) + 12f
+        val artH = pxToDp(artNode.size.height.toFloat())
         assertTrue(
-            "DIAGNOSTIC tile height=${"%.1f".format(pxToDp(tile.boundsInRoot.height))}dp " +
-                "artHeight=${"%.1f".format(pxToDp(artNode.boundsInRoot.height))}dp " +
-                "artTop=${"%.1f".format(pxToDp(artNode.boundsInRoot.top))}dp " +
-                "labelBottom=${"%.1f".format(label)}dp " +
-                "titleBottom=${"%.1f".format(title)}dp",
+            "DIAGNOSTIC tile=${"%.1f".format(tileHeight)}dp " +
+                "stripe~${"%.1f".format(stripeH)}dp " +
+                "art=${"%.1f".format(artH)}dp " +
+                "title~${"%.1f".format(titleH)}dp " +
+                "ridges~${"%.1f".format(tileHeight - stripeH - artH - titleH)}dp",
             false,
         )
     }
@@ -254,12 +300,12 @@ class LayoutFitTest {
         // trusted. This fails first, loudly, if that happens.
         deviceBox {}
         val root = composeRule.onRoot().fetchSemanticsNode()
-        val w = pxToDp(root.boundsInRoot.width)
-        val h = pxToDp(root.boundsInRoot.height)
+        val w = pxToDp(root.size.width.toFloat())
+        val h = pxToDp(root.size.height.toFloat())
         assertTrue(
             "test window is ${"%.0f".format(w)}x${"%.0f".format(h)}dp, " +
-                "need ${DEVICE_WIDTH_DP.toInt()}x${USABLE_HEIGHT_DP.toInt()}dp",
-            w >= DEVICE_WIDTH_DP && h >= USABLE_HEIGHT_DP,
+                "need ${DEVICE_WIDTH_DP.toInt()}x${FIT_BUDGET_DP.toInt()}dp",
+            w >= DEVICE_WIDTH_DP && h >= FIT_BUDGET_DP,
         )
     }
 
@@ -376,7 +422,7 @@ class LayoutFitTest {
             )
         }
         val tile = composeRule.onNodeWithTag("cart-tile").fetchSemanticsNode()
-        val tileHeight = pxToDp(tile.boundsInRoot.height)
+        val tileHeight = pxToDp(tile.size.height.toFloat())
         assertTrue(
             "tile height ${"%.1f".format(tileHeight)}dp exceeds " +
                 "shelf budget ${SHELF_TILE_MAX_DP}dp",
@@ -384,31 +430,41 @@ class LayoutFitTest {
         )
         // Robert 2026-11-30 23:05: no ZIP badge (or any format
         // label) on the tile, ever — even for a zipped game.
-        composeRule.onAllNodesWithText("ZIP").fetchSemanticsNodes().let { nodes ->
-            assertEquals("ZIP badge present on tile", 0, nodes.size)
-        }
+        // Unmerged tree: finds the badge node itself, not the
+        // merged tile node.
+        composeRule.onAllNodesWithText("ZIP", useUnmergedTree = true)
+            .fetchSemanticsNodes().let { nodes ->
+                assertEquals("ZIP badge present on tile", 0, nodes.size)
+            }
         if (art != null) {
             // The art must display fully, with no cropping: the
             // art box is a fixed-height Fit box, so a portrait
             // cover letterboxes instead of cropping, and the box
             // itself must sit entirely inside the tile.
+            // Unmerged tree: the Image node itself, not the
+            // merged tile node.
             val artNode = composeRule
-                .onNodeWithContentDescription("Sonic The Hedgehog 2 box art")
+                .onNodeWithContentDescription(
+                    "Sonic The Hedgehog 2 box art", useUnmergedTree = true,
+                )
                 .fetchSemanticsNode()
-            val artHeight = pxToDp(artNode.boundsInRoot.height)
+            val artHeight = pxToDp(artNode.size.height.toFloat())
             assertEquals(
                 "art box height",
                 TILE_ART_HEIGHT_DP, artHeight, 1f,
             )
+            val tileTop = tile.positionInRoot.y
+            val tileBottom = tile.positionInRoot.y + tile.size.height.toFloat()
             assertTrue(
-                "art box top ${"%.1f".format(pxToDp(artNode.boundsInRoot.top))}dp " +
+                "art box top ${"%.1f".format(pxToDp(artNode.positionInRoot.y))}dp " +
                     "is above the tile top",
-                artNode.boundsInRoot.top >= tile.boundsInRoot.top - 1f,
+                artNode.positionInRoot.y >= tileTop - 1f,
             )
             assertTrue(
-                "art box bottom ${"%.1f".format(pxToDp(artNode.boundsInRoot.bottom))}dp " +
+                "art box bottom ${"%.1f".format(nodeBottomDp(artNode))}dp " +
                     "is below the tile bottom",
-                artNode.boundsInRoot.bottom <= tile.boundsInRoot.bottom + 1f,
+                artNode.positionInRoot.y + artNode.size.height.toFloat() <=
+                    tileBottom + 1f,
             )
         }
     }
