@@ -1,8 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- Arcadia v1 is offline-first: no INTERNET permission, ever.
-         Library, BIOS, saves — all local. -->
+    <!-- Arcadia v0.2.2: INTERNET is declared, for one thing only —
+         box-art fetch from the free libretro-thumbnails collection
+         (GitHub git-trees index + raw.githubusercontent download).
+         Nothing else uses the network: no account, no analytics,
+         no ads, no game or BIOS downloads. The fetch is on by
+         default and can be turned off in Settings → Library
+         ("Covers folder only" / "Generated title covers only"). -->
+    <uses-permission android:name="android.permission.INTERNET" />
     <!-- No broad storage permission: all folder access is SAF. -->
 
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />

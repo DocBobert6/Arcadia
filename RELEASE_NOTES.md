@@ -1,82 +1,85 @@
-# Arcadia 0.2.1 — Audio: core low-pass, Nuked FM, Butterworth
+# Arcadia 0.2.2 — Video-audit fix batch + online box art
 
-All three audio steps from the research, each behind its own
-toggle in Settings → Audio. Nothing else changes: same Genesis
-Plus GX v1.7.4 core (same pin and SHA-256), same Phase 2
-onboarding / BIOS / box art / Settings, same v0.1.8 var_parse
-bridge fix.
+Every finding from the v0.2.0 / v0.2.1 device video audit, fixed —
+plus the box-art online fetch, now approved.
 
 ## What is new
 
-- **Core low-pass filter (on by default, 40%).** The Genesis
-  Plus GX one-pole low-pass (6 dB/octave) on the mixed output,
-  wired up as `genesis_plus_gx_audio_filter = "low-pass"` with a
-  strength slider (`genesis_plus_gx_lowpass_range`, 5–95).
-  Default 40% ≈ 6.9 kHz — the measured Model 1 VA1 match.
-  Higher % = duller; 60% (≈ 3.7 kHz) is genuinely muffled.
-  Applies to Genesis / Mega Drive, Master System and Game Gear.
-  Sega CD games always play unfiltered — CD-DA is mastered
-  recorded audio, and the same filter would dull real music.
-- **Nuked YM3438 FM (off by default).** The cycle-accurate FM
-  chip (`genesis_plus_gx_ym2612 = "nuked (ym3438)"`) instead of
-  the MAME YM2612. It was already compiled into the shipped
-  core binary — this is a wire-up, not a new core. Off until it
-  proves itself at full speed on the Pixel 10a; the device gate
-  is your ear. It combines freely with either filter (different
-  stages — Nuked is the FM emulation, the filter shapes the
-  mixed output).
-- **Butterworth low-pass (off by default).** A 2nd-order RBJ
-  Butterworth in Arcadia's audio bridge, proved on the host
-  before shipping (1 kHz passes at full level, 15 kHz cut to
-  ~0.22 at a 10 kHz cutoff). It is an ALTERNATIVE to the core
-  one-pole, never stacked: turning it on turns the core
-  low-pass off, and vice versa. The strength slider becomes its
-  cutoff (40 → 10.0 kHz).
-- **One shared strength slider** (5–95) with − / + step buttons.
-  It drives the core low-pass range when that filter is active,
-  the Butterworth cutoff when that one is, and sits idle when
-  both are off. The screen always says which filter is active.
-- **Audio settings export.** Settings → Backup → Export
-  settings now includes the four audio values.
-
-Changes take effect the next time you launch a game — Settings
-is not reachable while a game is running. The bridge already
-signals GET_VARIABLE_UPDATE on every option change, so a live
-re-apply would reach the core on the next frame; there is
-simply no UI path for it mid-game yet.
-
-## Not in this release
-
-De-mud (GBA-specific — it would thin Genesis bass), the EQ
-(the shipped core carries no EQ filter value and HAVE_EQ is
-defined nowhere — it is not wired up without a runtime check
-proving it live), per-channel volumes, raised preamps
-(clipping risk). Preamp defaults stay balanced (FM 100,
-PSG 150). CRT presets, BlastEm toggle, per-control haptics
-feel, stable release keystore — all later phases.
+- **No-scroll onboarding.** All five steps fit the landscape screen
+  with their action button visible on arrival — no scrolling to
+  reach Continue. Welcome wordmark shrunk, BIOS rows in a compact
+  two-column grid, box-art and display steps tightened, Back moved
+  into the header row. There is deliberately no scroll container
+  left in onboarding: if a step ever outgrew the screen again, it
+  would show, not hide behind a scroll.
+- **No-scroll game page.** PLAY is visible on arrival. Title,
+  spec strip, box-art row and Back to shelf all fit; the page no
+  longer scrolls (so the title can no longer clip at the top).
+- **Theme live preview.** On the Display & theme step, tapping
+  LIGHT turns the onboarding page light immediately (and DARK
+  turns it dark). The choice is saved the moment it is tapped.
+- **Controls step removed.** Onboarding is now 5 steps. Touch
+  overlay is the default — no choice is asked. Gamepad setup moved
+  to Settings → Controls: gamepads pair in Android Settings →
+  Bluetooth (or USB) and are picked up automatically; the page
+  explains that and keeps the Gamepad / Touch / Both choice.
+- **Box art online fetch (new permission: INTERNET).** Arcadia now
+  fetches covers from the free libretro-thumbnails collection —
+  the same source Poing and HowlingDog use (GitHub git-trees
+  index + raw.githubusercontent download, no API key, no account).
+  Matching order is now: your covers folder first, then online
+  fetch, then a generated title cover. Fetched art is saved into
+  the capped 64 MiB art cache, so later loads are local; the
+  library never waits for the network, and a failed fetch just
+  falls through to the generated cover. INTERNET is the only
+  permission added, and it is used for nothing else — no account,
+  no analytics, no game or BIOS downloads. Turn it off in
+  Settings → Library ("Covers folder only" / "Generated title
+  covers only"); the old "covers + generated" choice reads as the
+  new online default. Per-game Choose image / Remove still work;
+  Remove on a fetched cover deletes it and falls back to
+  generated. Clear art cache still reports what it freed.
+- **SIZE label fixed.** The game-page spec strip gives every fact
+  an equal weighted column, so "SIZE 1.0 MB" reads horizontally;
+  long file names truncate with an ellipsis instead of squeezing
+  the size column to one character per line.
+- **B button clear of the picture.** The touch overlay's action
+  buttons now stand in a vertical column in the right black
+  pillar and the D-pad sits bottom-left (56 dp buttons, 12 dp
+  edge padding). The audit measured the old row's B button ~227 px
+  onto the picture's bottom-right corner; a unit test now proves
+  every button rect disjoint from the game frame at the audit
+  geometry (2424x1080, integer scale 4) and with integer scaling
+  off. C / A / Start stay in the black bars.
+- **Diagnostics capture moved off the game page.** It pushed PLAY
+  below the fold. Arm it before launching in Settings →
+  Diagnostics and Developer, or start it from the pause menu —
+  the capture itself (arm before launch, export to Downloads,
+  share) works exactly as in v0.1.6.
+- **BIOS region wording.** Sega CD rows no longer all say
+  REQUIRED — each says which games it is needed for ("Needed for
+  US games", etc.): one region's BIOS plays that region's games,
+  and no region is required on its own. The SG-1000 row is gone:
+  the plan says SG-1000 needs no BIOS, so it no longer appears
+  even as "Optional".
+- **Integer-scaling toggle.** Verified against the frames: the
+  toggle was never clipped — the cut at its corner is the blade
+  shape's own 45° cut. It now sits inside a panel with clear
+  margins (as in Settings), so that can no longer be misread.
 
 ## Unchanged behaviour
 
-Same core, same staging, same v0.1.2 fold-in fixes, same
-v0.1.6 diagnostics capture and v0.1.7 content probes, same
-Phase 2 onboarding / BIOS importer / box art / Settings.
-Library scan, saves and save states, overlays, pause — all as
-v0.2.0. The audio path is otherwise untouched: core audio
-batch → ring buffer → AudioTrack at 44,100 Hz stereo PCM
-16-bit, USAGE_GAME.
+Same Genesis Plus GX v1.7.4 core (same pin and SHA-256), same
+v0.2.1 audio (core low-pass, Nuked FM, Butterworth — all three
+toggles in Settings → Audio), same zip/recursive scan, same
+Velocity Blue UI, same DiagnosticsCapture + content probe,
+same onboarding / BIOS / Settings otherwise. No new permissions
+besides INTERNET. No CRT presets, no BlastEm toggle, no haptics
+changes, no keystore.
 
-## Notes
+## Not in this release
 
-- Free and open source (GPL-3.0 frontend; Genesis Plus GX under its
-  own non-commercial licence; Barlow under OFL-1.1). Unofficial —
-  not affiliated with or endorsed by Sega.
-- How to verify it: uninstall the old build first (fresh CI
-  debug cert), then open Settings → Audio and check the three
-  toggles and the slider. Launch a harsh Genesis track (Sonic 2,
-  Streets of Rage 2): low-pass on at 40% vs off — the harsh top
-  end should soften without muffling; slide to 60% and it should
-  go plainly dull. Turn the Butterworth on (core low-pass goes
-  off by itself) and compare the same track at 10 kHz. Turn
-  Nuked on and check the game still runs at full speed. Launch
-  a Sega CD game and confirm the music plays full and
-  unfiltered either way.
+Overlay editor (move/resize/opacity per console, like
+HowlingDog) — Phase 3, alongside the per-control haptics feel
+gate. CRT presets, BlastEm toggle, per-control haptics feel,
+stable release keystore — all later phases.

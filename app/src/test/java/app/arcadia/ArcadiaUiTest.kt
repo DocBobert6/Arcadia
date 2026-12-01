@@ -134,6 +134,10 @@ class ArcadiaUiTest {
         composeRule.onAllNodesWithText("PLAY").assertCountEquals(1)
         composeRule.onAllNodesWithText("BACK TO SHELF").assertCountEquals(1)
         composeRule.onAllNodesWithText("Genesis Plus GX").assertCountEquals(1)
+        // v0.2.2: the diagnostics capture moved off the game page —
+        // it pushed PLAY below the fold. It lives in Settings →
+        // Diagnostics and in the pause menu now.
+        composeRule.onAllNodesWithText("START DIAGNOSTICS CAPTURE").assertCountEquals(0)
     }
 
     @Test
@@ -144,10 +148,37 @@ class ArcadiaUiTest {
         // "SETTINGS" appears twice: the page heading and the rail.
         composeRule.onAllNodesWithText("SETTINGS").assertCountEquals(2)
         composeRule.onAllNodesWithText("ABOUT").assertCountEquals(1)
-        composeRule.onAllNodesWithText("ARCADIA 0.2.1").assertCountEquals(1)
+        composeRule.onAllNodesWithText("ARCADIA 0.2.2").assertCountEquals(1)
         composeRule.onAllNodesWithText("BIOS — SEGA CD").assertCountEquals(1)
         composeRule.onAllNodesWithText("AUDIO").assertCountEquals(1)
         composeRule.onAllNodesWithText("DIAGNOSTICS").assertCountEquals(1)
+    }
+
+    @Test
+    fun onboardingHasFiveStepsAndNoControlsStep() {
+        // Step 1 (Welcome): the wordmark step, action visible.
+        // "SET UP ARCADIA" appears twice: the header headline
+        // and the action blade. The step label is body text, so
+        // it keeps its case: "Step 1 of 5".
+        composeRule.setContent { OnboardingScreen(onFinish = {}, startStep = 0) }
+        composeRule.onAllNodesWithText("Step 1 of 5").assertCountEquals(1)
+        composeRule.onAllNodesWithText("SET UP ARCADIA").assertCountEquals(2)
+        composeRule.onAllNodesWithText("SKIP FOR NOW").assertCountEquals(1)
+        // Step 3 (BIOS): six rows, no SG-1000, regions named.
+        composeRule.setContent { OnboardingScreen(onFinish = {}, startStep = 2) }
+        composeRule.onAllNodesWithText("Step 3 of 5").assertCountEquals(1)
+        composeRule.onAllNodesWithText("CONTINUE").assertCountEquals(1)
+        composeRule.onAllNodesWithText("SG-1000").assertCountEquals(0)
+        // Step 4 (Box art): the online-fetch option is the default.
+        composeRule.setContent { OnboardingScreen(onFinish = {}, startStep = 3) }
+        composeRule.onAllNodesWithText("Step 4 of 5").assertCountEquals(1)
+        composeRule.onAllNodesWithText("COVERS FOLDER + ONLINE FETCH + GENERATED COVERS").assertCountEquals(1)
+        composeRule.onAllNodesWithText("CONTINUE").assertCountEquals(1)
+        // Step 5 (Display & theme): no Controls step after it.
+        composeRule.setContent { OnboardingScreen(onFinish = {}, startStep = 4) }
+        composeRule.onAllNodesWithText("Step 5 of 5").assertCountEquals(1)
+        composeRule.onAllNodesWithText("CONTINUE").assertCountEquals(1)
+        composeRule.onAllNodesWithText("GAMEPAD").assertCountEquals(0)
     }
 
     @Test
@@ -160,6 +191,16 @@ class ArcadiaUiTest {
             sizeBytes = 1024 * 1024,
             uri = "content://test/sonic.md",
         )
+        // v0.2.2: the capture starts here now (it moved off the
+        // game page). Clear any leaked capture state — including
+        // the live file — so the Start blade is the one shown.
+        val context: android.content.Context =
+            androidx.test.core.app.ApplicationProvider.getApplicationContext()
+        DiagnosticsCapture.reset()
+        try {
+            DiagnosticsCapture.liveFile(context).delete()
+        } catch (_: Exception) {
+        }
         composeRule.setContent {
             PauseBlade(
                 entry = entry,
@@ -175,6 +216,8 @@ class ArcadiaUiTest {
         composeRule.onNodeWithText("RESUME").assertIsDisplayed()
         composeRule.onNodeWithText("SAVE STATE").assertIsDisplayed()
         composeRule.onNodeWithText("QUIT TO LIBRARY").assertIsDisplayed()
+        composeRule.onAllNodesWithText("START DIAGNOSTICS CAPTURE").assertCountEquals(1)
+        DiagnosticsCapture.reset()
     }
 
     @Test

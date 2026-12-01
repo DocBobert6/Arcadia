@@ -25,6 +25,14 @@ package app.arcadia
  * list so a bad dump can be told apart from a good one.
  * (Do not add a hash here from memory — a wrong "known-good"
  * hash is worse than none.)
+ *
+ * v0.2.2 wording: a Sega CD BIOS is needed only for its own
+ * region's games — one region's BIOS plays that region's games,
+ * and no region is "required" on its own. The old
+ * "· Required" label on every region told a user with one
+ * region's BIOS they were missing required files. SG-1000 has
+ * no slot at all: the plan says SG-1000 needs no BIOS, so it
+ * must not appear here even as "Optional".
  */
 object BiosCatalog {
 
@@ -33,24 +41,34 @@ object BiosCatalog {
         val systemLabel: String,
         val region: String?, // US / EU / JP for Sega CD, null otherwise
         val canonicalName: String,
-        val required: Boolean,
         /** Exact expected size in bytes, or null when only a range applies. */
         val exactSizeBytes: Long?,
-    )
+    ) {
+        /** True for a Sega CD region slot: that region's games
+         *  need its BIOS. Not "required" in the abstract — a user
+         *  with only US games needs only the US BIOS. */
+        val needsRegionBios: Boolean get() = system == GameSystem.SEGA_CD
+    }
 
     const val SEGA_CD_BIOS_SIZE: Long = 131072L
     const val OPTIONAL_BIOS_MIN_SIZE: Long = 512L
     const val OPTIONAL_BIOS_MAX_SIZE: Long = 524288L
 
     val SLOTS: List<Slot> = listOf(
-        Slot(GameSystem.SEGA_CD, "Sega CD", "US", "bios_CD_U.bin", true, SEGA_CD_BIOS_SIZE),
-        Slot(GameSystem.SEGA_CD, "Sega CD", "EU", "bios_CD_E.bin", true, SEGA_CD_BIOS_SIZE),
-        Slot(GameSystem.SEGA_CD, "Sega CD", "JP", "bios_CD_J.bin", true, SEGA_CD_BIOS_SIZE),
-        Slot(GameSystem.GENESIS, "Genesis / Mega Drive", null, "bios_MD.bin", false, null),
-        Slot(GameSystem.MASTER_SYSTEM, "Master System", null, "bios_SMS.bin", false, null),
-        Slot(GameSystem.GAME_GEAR, "Game Gear", null, "bios_GG.bin", false, null),
-        Slot(GameSystem.SG1000, "SG-1000", null, "bios_SG.bin", false, null),
+        Slot(GameSystem.SEGA_CD, "Sega CD", "US", "bios_CD_U.bin", SEGA_CD_BIOS_SIZE),
+        Slot(GameSystem.SEGA_CD, "Sega CD", "EU", "bios_CD_E.bin", SEGA_CD_BIOS_SIZE),
+        Slot(GameSystem.SEGA_CD, "Sega CD", "JP", "bios_CD_J.bin", SEGA_CD_BIOS_SIZE),
+        Slot(GameSystem.GENESIS, "Genesis / Mega Drive", null, "bios_MD.bin", null),
+        Slot(GameSystem.MASTER_SYSTEM, "Master System", null, "bios_SMS.bin", null),
+        Slot(GameSystem.GAME_GEAR, "Game Gear", null, "bios_GG.bin", null),
     )
+
+    /** The per-row label: a Sega CD region says which games it
+     *  is needed for, never bare "Required"; anything else is an
+     *  optional boot BIOS. */
+    fun slotLabel(slot: Slot): String =
+        if (slot.needsRegionBios) "Needed for ${slot.region} games"
+        else "Optional boot BIOS"
 
     /** Identify a picked file by its name (case-insensitive). */
     fun identify(fileName: String): Slot? =
@@ -88,8 +106,9 @@ object BiosCatalog {
 
     /** Human summary of who needs what, for the importer UI. */
     fun needsSummary(): String =
-        "Sega CD — BIOS required, one per region (US / EU / JP): import the ones " +
-            "for your games. Genesis, Master System, Game Gear and SG-1000 need no " +
-            "BIOS; an optional boot-logo BIOS, if you supply one, is used for the " +
-            "boot animation only."
+        "Sega CD — import only the BIOS for the region your games are from " +
+            "(US / EU / JP): one region's BIOS plays that region's games, and " +
+            "no region is required on its own. Genesis, Master System and " +
+            "Game Gear need no BIOS; an optional boot-logo BIOS, if you supply " +
+            "one, is used for the boot animation only. SG-1000 needs no BIOS."
 }

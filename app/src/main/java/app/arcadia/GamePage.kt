@@ -50,6 +50,12 @@ import kotlinx.coroutines.withContext
  * Sega CD gate: launching a Sega CD game with no matching BIOS
  * opens the importer directly instead of failing with an error
  * code.
+ *
+ * v0.2.2: the page does NOT scroll — PLAY is visible on arrival
+ * (the v0.2.0 audit found it below the fold). The diagnostics
+ * capture moved off this page entirely: arm it in Settings →
+ * Diagnostics and Developer, or start it from the pause menu.
+ * The BIOS gate uses the compact importer so it fits too.
  */
 @Composable
 fun GamePage(
@@ -64,9 +70,6 @@ fun GamePage(
     val dark = AppSettings.isDark(context)
     val bg = if (dark) ArcadiaTokens.OledBlack else ArcadiaTokens.ShelfWhite
     val ink = if (dark) ArcadiaTokens.BoxWhite else ArcadiaTokens.InkNavy
-    // v0.1.6: diagnostics capture is armed here, right before Play
-    // — the flow Robert asked for: start the capture, then launch.
-    var diagActive by remember { mutableStateOf(DiagnosticsCapture.isActive) }
     var biosGate by remember { mutableStateOf(false) }
     var artNonce by remember { mutableStateOf(0) }
     val artSource = AppSettings.artSource(context)
@@ -122,10 +125,10 @@ fun GamePage(
         Box(
             modifier = Modifier
                 .fillMaxHeight()
-                .width(300.dp)
+                .width(280.dp)
                 .clip(ArcadiaBladeShape)
                 .background(ArcadiaTokens.SegaBlue)
-                .padding(18.dp),
+                .padding(16.dp),
             contentAlignment = Alignment.Center,
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -136,7 +139,7 @@ fun GamePage(
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(300.dp)
+                            .height(220.dp)
                             .clip(ArcadiaBladeShapeMirrored)
                             .background(ArcadiaTokens.InkNavy),
                     )
@@ -144,17 +147,17 @@ fun GamePage(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(240.dp)
+                            .height(220.dp)
                             .clip(ArcadiaBladeShapeMirrored)
                             .background(ArcadiaTokens.InkNavy)
                             .padding(16.dp),
                         contentAlignment = Alignment.Center,
                     ) {
-                        ArcadiaHeadline(entry.title, ArcadiaTokens.BoxWhite, 34)
+                        ArcadiaHeadline(entry.title, ArcadiaTokens.BoxWhite, 30)
                     }
                 }
-                Spacer(Modifier.height(12.dp))
-                ArcadiaHeadline(entry.system.label, ArcadiaTokens.BoxWhite, 20)
+                Spacer(Modifier.height(10.dp))
+                ArcadiaHeadline(entry.system.label, ArcadiaTokens.BoxWhite, 18)
                 if (isZipped) {
                     Spacer(Modifier.height(6.dp))
                     ArcadiaBody("Zipped — plays in place", ArcadiaTokens.BoxWhite, 13)
@@ -162,6 +165,8 @@ fun GamePage(
             }
         }
         // Right: title, spec strip, PLAY blade, secondary blades.
+        // v0.2.2: no scrolling — everything fits the landscape
+        // screen with PLAY visible on arrival.
         Column(
             modifier = Modifier
                 .weight(1f)
@@ -169,21 +174,30 @@ fun GamePage(
                 // v0.1.2 diagnosis: edge-to-edge (targetSdk 36) with
                 // no insets slid content under the status bar.
                 .statusBarsPadding()
-                .padding(20.dp)
-                .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+                .padding(horizontal = 20.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             if (biosGate) {
-                ArcadiaHeadline("Sega CD BIOS needed", ink, 30)
-                ArcadiaBody(
-                    "This Sega CD game needs a BIOS for its region before it can play. " +
-                        "Import it here — no error code, no dead end.",
-                    ink,
-                )
-                BiosImporter(ink)
-                TextBlade("Back", onClick = { biosGate = false })
+                // The gate is an error state, not the page: it may
+                // scroll so Back is always reachable, even though
+                // the normal page never scrolls (v0.2.2).
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    ArcadiaHeadline("Sega CD BIOS needed", ink, 26)
+                    ArcadiaBody(
+                        "This Sega CD game needs a BIOS for its region before it can play. " +
+                            "Import it here — no error code, no dead end.",
+                        ink, 13,
+                    )
+                    BiosImporter(ink, compact = true)
+                    TextBlade("Back", onClick = { biosGate = false })
+                }
             } else {
-                ArcadiaHeadline(entry.title, ink, 44)
+                ArcadiaHeadline(entry.title, ink, 34)
                 Box(
                     modifier = Modifier
                         .width(120.dp)
@@ -229,39 +243,10 @@ fun GamePage(
                     )
                     TextBlade("Back to shelf", onClick = onBack)
                 }
-                // v0.1.6 diagnostics: arm the capture BEFORE tapping
-                // Play, so the load line and every frame from t=0 are
-                // recorded to the phone. Export from the pause menu or
-                // Settings → Diagnostics afterwards.
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    if (diagActive) {
-                        ArcadiaBody(
-                            "● Diagnostics capturing — tap Play, then export " +
-                                "from the pause menu or Settings.",
-                            ArcadiaTokens.GenesisRed,
-                            modifier = Modifier.weight(1f),
-                        )
-                        TextBlade(
-                            "Stop capture",
-                            onClick = {
-                                DiagnosticsCapture.cancel()
-                                diagActive = false
-                            },
-                        )
-                    } else {
-                        TextBlade(
-                            "Start diagnostics capture",
-                            onClick = {
-                                DiagnosticsCapture.startCapture(context)
-                                diagActive = true
-                            },
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-                }
+                // v0.2.2: the diagnostics capture no longer lives
+                // on this page — it pushed PLAY below the fold.
+                // Arm it in Settings → Diagnostics and Developer
+                // before launching, or start it from the pause menu.
             }
         }
     }

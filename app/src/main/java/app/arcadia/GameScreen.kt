@@ -46,6 +46,13 @@ import kotlinx.coroutines.delay
  * back button opens the pause menu — a blue blade sliding in from
  * the left over the dimmed game, not a centred dialog.
  *
+ * v0.2.2 overlay placement: the action buttons stand in a
+ * vertical column in the right black pillar and the D-pad sits
+ * bottom-left — no button overlaps the game picture (the audit
+ * measured the old horizontal row's B button ~227 px onto the
+ * picture). The rects are computed by [overlayButtonRects] in
+ * GameView.kt and proved disjoint from the frame in a unit test.
+ *
  * Phase 1 overlay: D-pad + the console's action buttons + Start.
  * Per-console overlays (6-button Genesis pad, Game Gear layout) and
  * haptics are Phase 3. Launch, saves and input behaviour are
@@ -213,23 +220,33 @@ private fun OverlayPad(entry: GameEntry, onMask: (Int) -> Unit) {
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
-        // D-pad, bottom-left.
+        // D-pad, bottom-left, in the left black pillar.
+        // Gaps are 8 dp throughout, matching overlayButtonRects
+        // in GameView.kt — the unit test proves these exact rects
+        // clear of the game picture, so the layout and the proof
+        // must never drift apart.
         Column(
-            modifier = Modifier.align(Alignment.BottomStart).padding(20.dp),
+            modifier = Modifier.align(Alignment.BottomStart).padding(12.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             PadButton("▲", pressed = up, onChange = { up = it; push() })
-            Row {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 PadButton("◀", pressed = left, onChange = { left = it; push() })
                 PadButton("▶", pressed = right, onChange = { right = it; push() })
             }
             PadButton("▼", pressed = down, onChange = { down = it; push() })
         }
-        // Action buttons, bottom-right.
-        Row(
-            modifier = Modifier.align(Alignment.BottomEnd).padding(20.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
+        // Action buttons, bottom-right, in a vertical column in
+        // the right black pillar — never over the picture. The
+        // old horizontal row put B ~227 px onto the picture's
+        // bottom-right corner (v0.2.0 audit); the column's x is
+        // the screen edge minus padding and one button width,
+        // always right of the frame's right edge.
+        Column(
+            modifier = Modifier.align(Alignment.BottomEnd).padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             PadButton(label1, pressed = b1, onChange = { b1 = it; push() })
             if (label3.isNotEmpty()) {
@@ -242,7 +259,10 @@ private fun OverlayPad(entry: GameEntry, onMask: (Int) -> Unit) {
 }
 
 /** A blade-shaped overlay button: 45-degree cut, dark glass when
- *  idle, solid Sega blue when pressed. No circles, no pills. */
+ *  idle, solid Sega blue when pressed. No circles, no pills.
+ *  56 dp: with 12 dp edge padding the D-pad and the action column
+ *  both fit inside the black pillars at the audit geometry
+ *  (2424x1080, density 2.625) — see [overlayButtonRects]. */
 @Composable
 private fun PadButton(
     label: String,
@@ -250,7 +270,7 @@ private fun PadButton(
     small: Boolean = false,
     onChange: (Boolean) -> Unit,
 ) {
-    val size = if (small) 56.dp else 64.dp
+    val size = 56.dp
     Box(
         modifier = Modifier
             .size(size)
@@ -331,6 +351,23 @@ fun PauseBlade(
             }
             Spacer(Modifier.height(8.dp))
             BladeButton("Resume", onClick = onResume, modifier = Modifier.fillMaxWidth())
+            // v0.2.2: the capture moved off the game page (it
+            // pushed PLAY below the fold). Start it here mid-game,
+            // or arm it before launching in Settings → Diagnostics
+            // and Developer — either way the export below is the
+            // same flow as v0.1.6: the file lands in Downloads
+            // and the share sheet opens.
+            if (!DiagnosticsCapture.isActive && !DiagnosticsCapture.hasReport(context)) {
+                BladeButton(
+                    "Start diagnostics capture",
+                    onClick = {
+                        DiagnosticsCapture.startCapture(context)
+                        onStatus("Capture started — it records from now until you export.")
+                    },
+                    primary = false,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
             // v0.1.6: stop the capture and export the report from
             // the pause menu — the file lands in Downloads and the
             // share sheet opens, no bug report or computer needed.

@@ -49,6 +49,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -149,6 +150,10 @@ fun AText(
     lineHeightSp: Int? = null,
     textAlign: TextAlign? = null,
     maxLines: Int = Int.MAX_VALUE,
+    // Ellipsis by default: a value that runs out of room truncates
+    // with "…" instead of wrapping into a vertical sliver (the
+    // v0.2.0 game-page "SIZE 1.0 MB", one character per line).
+    overflow: TextOverflow = TextOverflow.Ellipsis,
 ) {
     BasicText(
         text = text,
@@ -163,6 +168,7 @@ fun AText(
             textAlign = textAlign ?: TextAlign.Unspecified,
         ),
         maxLines = maxLines,
+        overflow = overflow,
     )
 }
 
@@ -772,7 +778,12 @@ fun CartTile(
     }
 }
 
-/** A diagonal striped spec strip (system / core / file facts). */
+/** A diagonal striped spec strip (system / core / file facts).
+ *  v0.2.2: every fact gets an equal weighted column, so a long
+ *  file name can no longer squeeze the size column to a few
+ *  pixels wide — the v0.2.0 audit's "SIZE 1.0 MB" rendered one
+ *  character per line down the right edge. Long values truncate
+ *  with an ellipsis on one line instead. */
 @Composable
 fun SpecStrip(items: List<Pair<String, String>>, modifier: Modifier = Modifier) {
     Row(
@@ -791,9 +802,9 @@ fun SpecStrip(items: List<Pair<String, String>>, modifier: Modifier = Modifier) 
                         .height(22.dp)
                         .background(ArcadiaTokens.SegaBlue),
                 )
-                Spacer(Modifier.width(20.dp))
+                Spacer(Modifier.width(12.dp))
             }
-            Column {
+            Column(modifier = Modifier.weight(1f)) {
                 AText(
                     text = label.uppercase(),
                     color = ArcadiaTokens.MistBlue,
@@ -801,6 +812,7 @@ fun SpecStrip(items: List<Pair<String, String>>, modifier: Modifier = Modifier) 
                     fontWeight = FontWeight.Bold,
                     fontStyle = FontStyle.Normal,
                     fontSizeSp = 10,
+                    maxLines = 1,
                 )
                 AText(
                     text = value,
@@ -809,9 +821,10 @@ fun SpecStrip(items: List<Pair<String, String>>, modifier: Modifier = Modifier) 
                     fontWeight = FontWeight.Bold,
                     fontStyle = FontStyle.Italic,
                     fontSizeSp = 15,
+                    maxLines = 1,
                 )
             }
-            if (index < items.lastIndex) Spacer(Modifier.width(20.dp))
+            if (index < items.lastIndex) Spacer(Modifier.width(12.dp))
         }
     }
 }

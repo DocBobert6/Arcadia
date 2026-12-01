@@ -2,8 +2,11 @@
 
 Arcadia is a free, open-source Android frontend for 2D Sega systems —
 SG-1000, Master System, Game Gear, Genesis / Mega Drive, and Sega CD —
-built on the Genesis Plus GX libretro core. Landscape locked, offline-first,
-bring your own dumps. An Android app, like Poing.
+built on the Genesis Plus GX libretro core. Landscape locked,
+bring your own dumps. Local-first: games, BIOS and saves never
+leave the device — the only network use is box-art fetch from
+the free libretro-thumbnails collection (v0.2.2, on by default,
+off in Settings → Library). An Android app, like Poing.
 
 Arcadia is unofficial and is not affiliated with or endorsed by Sega.
 Sega, Genesis, Mega Drive, Master System, Game Gear, Sega CD and SG-1000

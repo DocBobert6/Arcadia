@@ -7,7 +7,9 @@ receiver and provider, and checks each one resolves to a class in
 the APK's dex files (dexdump). Also checks:
   - package is app.arcadia
   - MainActivity is landscape-locked
-  - no INTERNET permission (v1 is offline-first)
+  - INTERNET is declared (v0.2.2: box-art fetch only) and NO other
+    permission is declared — the permission set is exactly
+    {android.permission.INTERNET}
 
 Usage: python3 tools/verify_manifest.py <apk>
 Exits non-zero on any failure. This is the Rosie S4 lesson: a
@@ -163,10 +165,19 @@ def main():
         print(f"FAIL: core .so implausibly small: {core_size} bytes")
         sys.exit(1)
 
-    if "android.permission.INTERNET" in run([aapt2, "dump", "permissions", apk]):
-        print("FAIL: INTERNET permission declared — v1 is offline-first")
+    # v0.2.2: INTERNET is declared for one thing only — box-art
+    # fetch from libretro-thumbnails — and no other permission
+    # may appear. The permission set must be exactly {INTERNET}.
+    perms_out = run([aapt2, "dump", "permissions", apk])
+    declared = set(re.findall(r"uses-permission: name='([^']+)'", perms_out))
+    print("declared permissions:", sorted(declared))
+    if declared != {"android.permission.INTERNET"}:
+        print(
+            "FAIL: expected exactly {android.permission.INTERNET}, "
+            f"found {sorted(declared)}"
+        )
         sys.exit(1)
-    print("no INTERNET permission: OK")
+    print("permissions OK: INTERNET only")
 
     # MainActivity must be landscape-locked (enum 0, or the string).
     main_orient = None

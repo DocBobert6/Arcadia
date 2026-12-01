@@ -12,8 +12,10 @@ import android.net.Uri
  * never wipes anything else.
  *
  * Defaults are the plan's: theme follows the system, integer
- * scaling on, haptics on, primary input both, box art from a
- * covers folder when one is picked and generated covers otherwise.
+ * scaling on, haptics on, primary input touch (v0.2.2 — the
+ * onboarding Controls step is gone, touch is the default), box
+ * art from a covers folder first, then online fetch, then
+ * generated covers (v0.2.2).
  */
 object AppSettings {
     private const val PREFS = "arcadia-settings"
@@ -21,9 +23,13 @@ object AppSettings {
     private const val KEY_INTEGER_SCALING = "integer-scaling"
     private const val KEY_HAPTICS = "haptics-enabled"
     private const val KEY_PRIMARY_INPUT = "primary-input" // gamepad | touch | both
-    private const val KEY_ART_SOURCE = "art-source" // covers | generated | both
+    private const val KEY_ART_SOURCE = "art-source" // covers | generated | both | online
     private const val KEY_COVERS_FOLDER = "covers-folder-uri"
-    private const val KEY_ONBOARDING_STEP = "onboarding-step" // next unfinished step, 0..5; 6 = done
+    // v0.2.2: onboarding is 5 steps (the Controls step is gone —
+    // touch is the default, gamepad setup lives in Settings →
+    // Controls). KEY_ONBOARDING_STEP is the next unfinished step,
+    // 0..4; 5 = done.
+    private const val KEY_ONBOARDING_STEP = "onboarding-step" // next unfinished step, 0..4; 5 = done
     private const val KEY_ONBOARDING_DONE = "onboarding-done"
     // Audio (v0.2.1): the three research steps, each its own
     // toggle in Settings → Audio. The low-pass and the
@@ -45,7 +51,21 @@ object AppSettings {
 
     const val ART_COVERS = "covers"
     const val ART_GENERATED = "generated"
+    /**
+     * ART_BOTH is the pre-0.2.2 default (covers folder +
+     * generated covers, no network — there was none). It is kept
+     * as a stored value only: [artSource] maps it to [ART_ONLINE],
+     * because "both" never meant "no network", it just meant the
+     * only two sources that existed. New choices never store it.
+     */
     const val ART_BOTH = "both"
+
+    /**
+     * v0.2.2: covers folder first, then online fetch from the
+     * libretro-thumbnails collection, then generated title
+     * covers. The default for new installs.
+     */
+    const val ART_ONLINE = "online"
 
     private fun prefs(context: Context) =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -58,8 +78,13 @@ object AppSettings {
     }
 
     /** True OLED dark: true #000000 blacks, never a grey wash. */
-    fun isDark(context: Context): Boolean {
-        return when (theme(context)) {
+    fun isDark(context: Context): Boolean = isDarkForTheme(theme(context), context)
+
+    /** The dark check for an explicit theme value — the
+     *  onboarding live preview drives the whole screen from this
+     *  before the choice is even confirmed. */
+    fun isDarkForTheme(themeValue: String, context: Context): Boolean {
+        return when (themeValue) {
             THEME_DARK -> true
             THEME_LIGHT -> false
             else -> {
@@ -139,15 +164,27 @@ object AppSettings {
         edit.apply()
     }
 
+    /** v0.2.2: touch is the default — the onboarding Controls
+     *  step is gone, and the overlay is what a fresh install
+     *  gets. Gamepad setup lives in Settings → Controls. */
     fun primaryInput(context: Context): String =
-        prefs(context).getString(KEY_PRIMARY_INPUT, INPUT_BOTH) ?: INPUT_BOTH
+        prefs(context).getString(KEY_PRIMARY_INPUT, INPUT_TOUCH) ?: INPUT_TOUCH
 
     fun setPrimaryInput(context: Context, value: String) {
         prefs(context).edit().putString(KEY_PRIMARY_INPUT, value).apply()
     }
 
-    fun artSource(context: Context): String =
-        prefs(context).getString(KEY_ART_SOURCE, ART_BOTH) ?: ART_BOTH
+    /**
+     * Box-art source. The stored default is [ART_ONLINE]
+     * (v0.2.2: covers folder → online fetch → generated). A
+     * stored [ART_BOTH] from before 0.2.2 reads as [ART_ONLINE]:
+     * "both" never meant "no network", it was just the only two
+     * sources that existed before the fetch was built.
+     */
+    fun artSource(context: Context): String {
+        val stored = prefs(context).getString(KEY_ART_SOURCE, ART_ONLINE) ?: ART_ONLINE
+        return if (stored == ART_BOTH) ART_ONLINE else stored
+    }
 
     fun setArtSource(context: Context, value: String) {
         prefs(context).edit().putString(KEY_ART_SOURCE, value).apply()
@@ -169,12 +206,12 @@ object AppSettings {
         prefs(context).edit().remove(KEY_COVERS_FOLDER).apply()
     }
 
-    /** Next unfinished onboarding step (0..5), or 6 when finished. */
+    /** Next unfinished onboarding step (0..4), or 5 when finished. */
     fun onboardingStep(context: Context): Int =
-        prefs(context).getInt(KEY_ONBOARDING_STEP, 0).coerceIn(0, 6)
+        prefs(context).getInt(KEY_ONBOARDING_STEP, 0).coerceIn(0, 5)
 
     fun setOnboardingStep(context: Context, step: Int) {
-        prefs(context).edit().putInt(KEY_ONBOARDING_STEP, step.coerceIn(0, 6)).apply()
+        prefs(context).edit().putInt(KEY_ONBOARDING_STEP, step.coerceIn(0, 5)).apply()
     }
 
     fun onboardingDone(context: Context): Boolean =
@@ -182,7 +219,7 @@ object AppSettings {
 
     fun setOnboardingDone(context: Context, done: Boolean) {
         prefs(context).edit().putBoolean(KEY_ONBOARDING_DONE, done).apply()
-        if (done) setOnboardingStep(context, 6)
+        if (done) setOnboardingStep(context, 5)
     }
 
     /** Re-run the whole flow without wiping library, BIOS, saves
@@ -196,8 +233,8 @@ object AppSettings {
 
     /** Mark one step finished and advance the resume point. */
     fun completeStep(context: Context, step: Int) {
-        val next = (step + 1).coerceIn(0, 6)
+        val next = (step + 1).coerceIn(0, 5)
         setOnboardingStep(context, next)
-        if (next >= 6) setOnboardingDone(context, true)
+        if (next >= 5) setOnboardingDone(context, true)
     }
 }

@@ -126,16 +126,16 @@ private fun SettingsHub(ink: Color, onOpen: (SettingsPage) -> Unit) {
     CheckerStrip()
     Spacer(Modifier.height(6.dp))
     StripedRow {
-        ArcadiaHeadline("Arcadia 0.2.1", ink, 20)
+        ArcadiaHeadline("Arcadia 0.2.2", ink, 20)
     }
     HubRow("Appearance", "Theme, display, CRT shaders", ink) { onOpen(SettingsPage.APPEARANCE) }
     HubRow("Library", "Games folder, covers folder, art cache", ink) { onOpen(SettingsPage.LIBRARY) }
     HubRow("BIOS — Sega CD", "Import BIOS files, per-system status", ink) { onOpen(SettingsPage.BIOS) }
-    HubRow("Controls", "Primary input, overlay, haptics", ink) { onOpen(SettingsPage.CONTROLS) }
+    HubRow("Controls", "Touch overlay, gamepad, haptics", ink) { onOpen(SettingsPage.CONTROLS) }
     HubRow("Audio", "Low-pass, Nuked FM, Butterworth filters", ink) { onOpen(SettingsPage.AUDIO) }
     HubRow("Cores", "Genesis Plus GX info", ink) { onOpen(SettingsPage.CORES) }
     HubRow("Backup", "What is kept, export settings", ink) { onOpen(SettingsPage.BACKUP) }
-    HubRow("About", "Arcadia 0.2.1, licences, trademark", ink) { onOpen(SettingsPage.ABOUT) }
+    HubRow("About", "Arcadia 0.2.2, licences, trademark", ink) { onOpen(SettingsPage.ABOUT) }
     HubRow("Diagnostics", "Library scan, diagnostics capture", ink) { onOpen(SettingsPage.DIAGNOSTICS) }
     HubRow("Help", "Run setup again", ink) { onOpen(SettingsPage.HELP) }
 }
@@ -268,14 +268,17 @@ private fun SettingsLibrary(ink: Color, onBack: () -> Unit) {
     SettingsHeading("Box art", ink)
     ArcadiaBody(
         "Covers come from your own covers folder (PNG / JPG / WEBP), matched by CRC, " +
-            "then file name, then cleaned title. No match → a generated title cover. " +
-            "Online lookup is Phase 3 and is not here.",
+            "then file name, then cleaned title. No match there and the source is online " +
+            "(the default) → Arcadia fetches the cover from the free libretro-thumbnails " +
+            "collection and saves it into the art cache, so the next load is local. " +
+            "No match anywhere → a generated title cover. Online fetch needs the " +
+            "internet; covers-folder and generated covers work fully offline.",
         ink,
     )
     ChoiceBlade(
-        "Covers folder + generated covers",
-        artSource == AppSettings.ART_BOTH,
-    ) { artSource = AppSettings.ART_BOTH; AppSettings.setArtSource(context, artSource) }
+        "Covers folder + online fetch + generated covers",
+        artSource == AppSettings.ART_ONLINE,
+    ) { artSource = AppSettings.ART_ONLINE; AppSettings.setArtSource(context, artSource) }
     ChoiceBlade(
         "Covers folder only (generated covers as fallback)",
         artSource == AppSettings.ART_COVERS,
@@ -343,21 +346,36 @@ private fun SettingsControls(ink: Color, onBack: () -> Unit) {
 
     SettingsHeading("Controls", ink)
     ArcadiaBody("Primary input", ink)
-    ChoiceBlade("Gamepad", input == AppSettings.INPUT_GAMEPAD) {
-        input = AppSettings.INPUT_GAMEPAD; AppSettings.setPrimaryInput(context, input)
-    }
     ChoiceBlade("Touch overlay", input == AppSettings.INPUT_TOUCH) {
         input = AppSettings.INPUT_TOUCH; AppSettings.setPrimaryInput(context, input)
+    }
+    ChoiceBlade("Gamepad", input == AppSettings.INPUT_GAMEPAD) {
+        input = AppSettings.INPUT_GAMEPAD; AppSettings.setPrimaryInput(context, input)
     }
     ChoiceBlade("Both", input == AppSettings.INPUT_BOTH) {
         input = AppSettings.INPUT_BOTH; AppSettings.setPrimaryInput(context, input)
     }
     StripedRow {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            ArcadiaHeadline("Gamepad", ink, 20)
+            ArcadiaBody(
+                "Touch overlay is the default — no choice is asked in setup. " +
+                    "A gamepad pairs in Android Settings → Bluetooth (or plugs in over " +
+                    "USB); Arcadia picks up any connected gamepad automatically when " +
+                    "you launch a game — D-pad, A / B / C and Start map to the " +
+                    "console's controls. Set \"Gamepad\" above to make it the " +
+                    "primary input, or \"Both\" to keep the overlay alongside it.",
+                ink,
+            )
+        }
+    }
+    StripedRow {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             ArcadiaHeadline("Overlay", ink, 20)
             ArcadiaBody(
-                "D-pad + the console's action buttons + Start, on the edges of the screen, " +
-                    "never over the centre. Per-console overlays (6-button Genesis pad, " +
+                "D-pad bottom-left + the console's action buttons in a column " +
+                    "bottom-right + Start, on the edges of the screen, clear of " +
+                    "the game picture. Per-console overlays (6-button Genesis pad, " +
                     "Game Gear layout) arrive in Phase 3.",
                 ink,
             )
@@ -645,7 +663,7 @@ private fun SettingsAbout(ink: Color, onBack: () -> Unit) {
     SettingsHeading("About", ink)
     StripedRow {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            ArcadiaHeadline("Arcadia 0.2.1", ink, 20)
+            ArcadiaHeadline("Arcadia 0.2.2", ink, 20)
             ArcadiaBody(
                 "Arcadia is unofficial and is not affiliated with or endorsed by Sega. " +
                     "Sega, Genesis, Mega Drive, Master System, Game Gear, Sega CD and " +
@@ -705,7 +723,7 @@ private fun SettingsDiagnostics(ink: Color, onBack: () -> Unit) {
     // slow-frame warnings and the audio state to a file on
     // the phone, so a black screen can be diagnosed without
     // a bug report or a computer. Off unless started here
-    // (or from the game page); it changes nothing in play
+    // (or from the pause menu); it changes nothing in play
     // except a small capturing indicator.
     StripedRow {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -786,8 +804,8 @@ private fun SettingsHelp(ink: Color, onRunSetup: () -> Unit, onBack: () -> Unit)
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             ArcadiaHeadline("Run setup again", ink, 20)
             ArcadiaBody(
-                "Replays the whole 6-step onboarding — games folder, BIOS, box art, " +
-                    "display, controls — without wiping your library, BIOS, saves, or settings.",
+                "Replays the whole 5-step onboarding — games folder, BIOS, box art, " +
+                    "display — without wiping your library, BIOS, saves, or settings.",
                 ink,
             )
         }

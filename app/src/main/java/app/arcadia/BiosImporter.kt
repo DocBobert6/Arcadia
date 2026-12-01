@@ -4,12 +4,15 @@ import android.content.Context
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -32,9 +35,14 @@ import kotlinx.coroutines.withContext
  *
  * The user supplies dumps of their own hardware. Arcadia contains
  * no BIOS files and fetches none.
+ *
+ * [compact] is the onboarding / game-page form: the same six
+ * rows in two columns with smaller text, so the whole importer
+ * fits a landscape screen with no scrolling. Settings keeps the
+ * full form.
  */
 @Composable
-fun BiosImporter(ink: androidx.compose.ui.graphics.Color) {
+fun BiosImporter(ink: androidx.compose.ui.graphics.Color, compact: Boolean = false) {
     val context = LocalContext.current
     val biosStore = remember { BiosStore(java.io.File(context.filesDir, "bios")) }
     var status by remember { mutableStateOf(biosStore.statusList()) }
@@ -73,53 +81,37 @@ fun BiosImporter(ink: androidx.compose.ui.graphics.Color) {
         }
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        ArcadiaBody(BiosCatalog.needsSummary(), ink)
+    Column(verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 8.dp)) {
         ArcadiaBody(
-            "Pick a BIOS file — or a .zip holding BIOS files among others, " +
-                "and Arcadia imports the BIOS files it recognises and ignores the rest. " +
-                "Nothing ships with Arcadia and nothing is downloaded.",
-            ink,
+            if (compact) {
+                "Sega CD needs a BIOS for the region your games are from — " +
+                    "US, EU or JP. The rest need none."
+            } else {
+                BiosCatalog.needsSummary()
+            },
+            ink, if (compact) 13 else 14,
         )
+        if (!compact) {
+            ArcadiaBody(
+                "Pick a BIOS file — or a .zip holding BIOS files among others, " +
+                    "and Arcadia imports the BIOS files it recognises and ignores the rest. " +
+                    "Nothing ships with Arcadia and nothing is downloaded.",
+                ink,
+            )
+        }
         if (progress.isNotEmpty()) {
             ArcadiaBody(progress, ArcadiaTokens.SegaBlue)
         }
         if (message.isNotEmpty()) {
             ArcadiaBody(message, ArcadiaTokens.SegaBlue)
         }
-        for (row in status) {
-            StripedRow {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        ArcadiaHeadline(
-                            row.slot.systemLabel +
-                                (if (row.slot.region != null) " — ${row.slot.region}" else "") +
-                                if (row.slot.required) " · Required" else " · Optional",
-                            ink, 16,
-                        )
-                        ArcadiaBody(
-                            if (row.ready) {
-                                "${row.fileName} — Ready (${formatSize(row.sizeBytes ?: 0)}" +
-                                    (if (row.sha256Short != null) ", sha256 ${row.sha256Short}…" else "") +
-                                    ")"
-                            } else {
-                                "${row.slot.canonicalName} — Missing"
-                            },
-                            ink, 13,
-                        )
-                    }
-                    if (row.ready) {
-                        TextBlade("Remove", onClick = {
-                            biosStore.remove(row.fileName!!)
-                            status = biosStore.statusList()
-                            message = "Removed ${row.fileName}."
-                        })
-                    }
-                }
+        if (compact) {
+            BiosRowsCompact(ink, status, biosStore, onStatus = { status = biosStore.statusList() },
+                onMessage = { message = it })
+        } else {
+            for (row in status) {
+                BiosRowFull(row, ink, biosStore, onStatus = { status = biosStore.statusList() },
+                    onMessage = { message = it })
             }
         }
         BladeButton(
@@ -130,10 +122,148 @@ fun BiosImporter(ink: androidx.compose.ui.graphics.Color) {
         )
         Spacer(Modifier.height(4.dp))
         ArcadiaBody(
-            "Re-import replaces a stored file; Remove deletes it. " +
-                "A Sega CD game with no matching BIOS opens this importer instead of failing.",
+            if (compact) {
+                "Re-import replaces a stored file; Remove deletes it."
+            } else {
+                "Re-import replaces a stored file; Remove deletes it. " +
+                    "A Sega CD game with no matching BIOS opens this importer instead of failing."
+            },
             ArcadiaTokens.Slate, 12,
         )
+    }
+}
+
+/** One compact status row: label + status on two tight lines,
+ *  in a light panel (not a StripedRow — its 14 dp padding would
+ *  push the six rows past the no-scroll budget). */
+@Composable
+private fun BiosRowCompact(
+    row: BiosStore.BiosStatus,
+    ink: androidx.compose.ui.graphics.Color,
+    biosStore: BiosStore,
+    onStatus: () -> Unit,
+    onMessage: (String) -> Unit,
+) {
+    val context = LocalContext.current
+    val dark = AppSettings.isDark(context)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(if (dark) ArcadiaTokens.DarkPanel2 else ArcadiaTokens.BoxWhite),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .width(4.dp)
+                .height(46.dp)
+                .background(ArcadiaTokens.SegaBlue),
+        )
+        Row(
+            modifier = Modifier
+                .weight(1f)
+                .padding(horizontal = 10.dp, vertical = 5.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                ArcadiaHeadline(
+                    row.slot.systemLabel +
+                        (if (row.slot.region != null) " — ${row.slot.region}" else "") +
+                        " · " + BiosCatalog.slotLabel(row.slot),
+                    ink, 14,
+                )
+                ArcadiaBody(
+                    if (row.ready) {
+                        "${row.fileName} — Ready (${formatSize(row.sizeBytes ?: 0)}" +
+                            (if (row.sha256Short != null) ", sha256 ${row.sha256Short}…" else "") +
+                            ")"
+                    } else {
+                        "${row.slot.canonicalName} — Missing"
+                    },
+                    ink, 12,
+                )
+            }
+            if (row.ready) {
+                TextBlade("Remove", onClick = {
+                    biosStore.remove(row.fileName!!)
+                    onStatus()
+                    onMessage("Removed ${row.fileName}.")
+                })
+            }
+        }
+    }
+}
+
+/** The compact grid: six rows in two columns of three. */
+@Composable
+private fun BiosRowsCompact(
+    ink: androidx.compose.ui.graphics.Color,
+    status: List<BiosStore.BiosStatus>,
+    biosStore: BiosStore,
+    onStatus: () -> Unit,
+    onMessage: (String) -> Unit,
+) {
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        for (col in 0..1) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                for (i in col until status.size step 2) {
+                    BiosRowCompact(
+                        row = status[i],
+                        ink = ink,
+                        biosStore = biosStore,
+                        onStatus = onStatus,
+                        onMessage = onMessage,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** One full-size status row (Settings form). */
+@Composable
+private fun BiosRowFull(
+    row: BiosStore.BiosStatus,
+    ink: androidx.compose.ui.graphics.Color,
+    biosStore: BiosStore,
+    onStatus: () -> Unit,
+    onMessage: (String) -> Unit,
+) {
+    StripedRow {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                ArcadiaHeadline(
+                    row.slot.systemLabel +
+                        (if (row.slot.region != null) " — ${row.slot.region}" else "") +
+                        " · " + BiosCatalog.slotLabel(row.slot),
+                    ink, 16,
+                )
+                ArcadiaBody(
+                    if (row.ready) {
+                        "${row.fileName} — Ready (${formatSize(row.sizeBytes ?: 0)}" +
+                            (if (row.sha256Short != null) ", sha256 ${row.sha256Short}…" else "") +
+                            ")"
+                    } else {
+                        "${row.slot.canonicalName} — Missing"
+                    },
+                    ink, 13,
+                )
+            }
+            if (row.ready) {
+                TextBlade("Remove", onClick = {
+                    biosStore.remove(row.fileName!!)
+                    onStatus()
+                    onMessage("Removed ${row.fileName}.")
+                })
+            }
+        }
     }
 }
 

@@ -11,33 +11,41 @@ import java.util.zip.CRC32
 import java.util.zip.ZipInputStream
 
 /**
- * Box art, local-first (Phase 2).
+ * Box art (Phase 2, online fetch in v0.2.2).
  *
  * Rule 1 — library first, art second: the library is fully
  * browsable and playable with zero art. Covers fill in
  * asynchronously; a missing cover never blocks, delays, or
  * errors a launch.
- * Rule 2 — local first, network optional: v1 matches art from
- * the user's own covers folder by file name / CRC — fully
- * offline. Online lookup is opt-in, off by default, and Phase 3:
- * it is NOT built here.
+ * Rule 2 — local first, then online, then generated: a game
+ * matches art from the user's own covers folder by file name /
+ * CRC (fully offline); when the source is online (the v0.2.2
+ * default) and the folder has nothing, Arcadia fetches the
+ * cover from the free libretro-thumbnails collection
+ * (GitHub git-trees index + raw.githubusercontent download —
+ * the same source Poing and HowlingDog use, no API key, no
+ * account) and saves it into the capped art cache, so the next
+ * load is local. A failed fetch falls through silently.
  * Rule 3 — every game always has a cover: no match → a generated
  * title cover in the system's shelf style. No blank boxes, no
  * broken-image icons, no reused art from a different game.
  *
  * Matching order: exact CRC match → exact file-name match →
- * cleaned-title match. The match source is shown on the game
- * page, and a wrong match can be fixed per game (Game → Box art
- * → Choose image / Remove).
+ * cleaned-title match → online fetch → generated cover. The
+ * match source is shown on the game page, and a wrong match can
+ * be fixed per game (Game → Box art → Choose image / Remove).
+ * Remove on a fetched cover deletes it and falls back to the
+ * generated cover (and re-fetches only after the removal is
+ * cleared by choosing an image).
  *
- * Cache: matched art is copied into Arcadia's art cache once
- * (capped at [MAX_CACHE_BYTES]), so removing the covers folder
- * later doesn't strip the library. Settings → Library → Clear
- * art cache empties it.
+ * Cache: matched and fetched art is copied into Arcadia's art
+ * cache once (capped at [MAX_CACHE_BYTES]), so removing the
+ * covers folder later doesn't strip the library. Settings →
+ * Library → Clear art cache empties it.
  */
 object BoxArtMatcher {
 
-    enum class Source { CRC, FILE_NAME, CLEANED_TITLE, OVERRIDE, GENERATED }
+    enum class Source { CRC, FILE_NAME, CLEANED_TITLE, OVERRIDE, ONLINE, GENERATED }
 
     data class CoverFile(val name: String, val uri: String) {
         val stem: String get() = LibraryScan.fileStem(name)
@@ -90,6 +98,7 @@ object BoxArtMatcher {
         Source.FILE_NAME -> "Box art: matched by file name"
         Source.CLEANED_TITLE -> "Box art: matched by title"
         Source.OVERRIDE -> "Box art: your chosen image"
+        Source.ONLINE -> "Box art: fetched online (libretro-thumbnails)"
         Source.GENERATED -> "Box art: generated title cover"
     }
 }
@@ -106,6 +115,10 @@ class BoxArtStore(private val context: Context) {
         const val MAX_CACHE_BYTES: Long = 64L * 1024 * 1024
         const val OVERRIDE_PREFIX = "override-"
         const val REMOVED_PREFIX = "removed-"
+        /** Fetched covers live under their own prefix, so a
+         *  covers-folder match always wins over a stale fetch
+         *  and "covers folder only" never shows fetched art. */
+        const val FETCHED_PREFIX = "fetched-"
     }
 
     private fun cacheDir(): File {
@@ -164,9 +177,15 @@ class BoxArtStore(private val context: Context) {
 
     /**
      * Resolve a game's cover to a cached local file, or null for
-     * a generated cover. Copies a covers-folder match into the
-     * cache once (cap enforced); a cached copy is reused without
-     * touching the covers folder again.
+     * a generated cover. Order: override → covers-folder match
+     * (copied into the cache once, cap enforced) → online fetch
+     * (only when the art source is online; saved into the cache
+     * under the fetched- prefix, so a later load is local) →
+     * nothing. A cached fetched copy is reused without touching
+     * the network again, and only when the source is still
+     * online — switching to "covers folder only" never shows
+     * fetched art. A fetch that fails or finds no match returns
+     * null, never an error.
      */
     fun resolve(game: GameEntry): Pair<File, BoxArtMatcher.Source>? {
         if (removedMarker(game).exists()) return null
@@ -176,17 +195,36 @@ class BoxArtStore(private val context: Context) {
         val covers = listCovers()
         val crc = crcHexOf(game)
         val match = BoxArtMatcher.match(game, covers, crc)
-        val cover = match.cover ?: return null
-        val ext = LibraryScan.extensionOf(cover.name).ifEmpty { "png" }
-        val cached = cachedFile(game, ext)
-        if (cached.exists() && cached.length() > 0) return cached to match.source
-        return try {
-            context.contentResolver.openInputStream(Uri.parse(cover.uri))?.use { input ->
-                cached.outputStream().use { output -> input.copyTo(output) }
+        val cover = match.cover
+        if (cover != null) {
+            val ext = LibraryScan.extensionOf(cover.name).ifEmpty { "png" }
+            val cached = cachedFile(game, ext)
+            if (cached.exists() && cached.length() > 0) return cached to match.source
+            return try {
+                context.contentResolver.openInputStream(Uri.parse(cover.uri))?.use { input ->
+                    cached.outputStream().use { output -> input.copyTo(output) }
+                }
+                if (cached.exists() && cached.length() > 0) {
+                    enforceCap()
+                    cached to match.source
+                } else {
+                    null
+                }
+            } catch (_: Exception) {
+                null
             }
-            if (cached.exists() && cached.length() > 0) {
+        }
+        if (AppSettings.artSource(context) != AppSettings.ART_ONLINE) return null
+        val fetched = fetchedFile(game)
+        if (fetched.exists() && fetched.length() > 0) {
+            return fetched to BoxArtMatcher.Source.ONLINE
+        }
+        val bytes = OnlineArt.fetchCoverBytes(context, game) ?: return null
+        return try {
+            fetched.outputStream().use { it.write(bytes) }
+            if (fetched.exists() && fetched.length() > 0) {
                 enforceCap()
-                cached to match.source
+                fetched to BoxArtMatcher.Source.ONLINE
             } else {
                 null
             }
@@ -194,6 +232,9 @@ class BoxArtStore(private val context: Context) {
             null
         }
     }
+
+    private fun fetchedFile(game: GameEntry): File =
+        File(cacheDir(), "$FETCHED_PREFIX${game.id}.png")
 
     /** Decode the resolved cover, downsampled to at most ~400 px
      *  wide so the shelf never holds full-size images in memory. */
@@ -239,7 +280,8 @@ class BoxArtStore(private val context: Context) {
             cacheDir().listFiles()
                 ?.filter {
                     it.name.startsWith("${game.id}.") ||
-                        it.name.startsWith("$OVERRIDE_PREFIX${game.id}.")
+                        it.name.startsWith("$OVERRIDE_PREFIX${game.id}.") ||
+                        it.name.startsWith("$FETCHED_PREFIX${game.id}.")
                 }
                 ?.forEach { it.delete() }
             removedMarker(game).createNewFile()

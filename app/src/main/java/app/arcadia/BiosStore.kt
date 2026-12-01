@@ -12,7 +12,7 @@ import java.util.zip.ZipInputStream
  *
  * Files live in Arcadia's private storage under their canonical
  * names (bios_CD_U.bin, bios_CD_E.bin, bios_CD_J.bin, bios_MD.bin,
- * bios_SMS.bin, bios_GG.bin, bios_SG.bin) — the names Genesis Plus
+ * bios_SMS.bin, bios_GG.bin) — the names Genesis Plus
  * GX looks for in its system directory, which is this store
  * (GameSession passes it as the core's system dir). Import once,
  * either in onboarding or in Settings → BIOS; both show the same

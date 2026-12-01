@@ -19,7 +19,7 @@ class BiosCatalogTest {
         assertNotNull(us)
         assertEquals(GameSystem.SEGA_CD, us!!.system)
         assertEquals("US", us.region)
-        assertTrue(us.required)
+        assertTrue(us.needsRegionBios)
         assertEquals("bios_CD_E.bin", BiosCatalog.identify("BIOS_CD_E.BIN")!!.canonicalName)
         assertEquals("JP", BiosCatalog.identify("bios_CD_J.bin")!!.region)
     }
@@ -29,8 +29,33 @@ class BiosCatalogTest {
         val md = BiosCatalog.identify("bios_MD.bin")
         assertNotNull(md)
         assertEquals(GameSystem.GENESIS, md!!.system)
-        assertTrue(!md.required)
+        assertTrue(!md.needsRegionBios)
         assertNull(md.exactSizeBytes)
+    }
+
+    @Test
+    fun sg1000HasNoBiosSlot() {
+        // The plan says SG-1000 needs no BIOS: it must not appear
+        // in the catalogue at all, not even as "Optional".
+        assertNull(BiosCatalog.identify("bios_SG.bin"))
+        assertTrue(BiosCatalog.SLOTS.none { it.system == GameSystem.SG1000 })
+        assertEquals(6, BiosCatalog.SLOTS.size)
+    }
+
+    @Test
+    fun slotLabelsNameTheRegionNeeded() {
+        val us = BiosCatalog.identify("bios_CD_U.bin")!!
+        assertEquals("Needed for US games", BiosCatalog.slotLabel(us))
+        assertEquals("Needed for JP games", BiosCatalog.slotLabel(BiosCatalog.identify("bios_CD_J.bin")!!))
+        assertEquals("Optional boot BIOS", BiosCatalog.slotLabel(BiosCatalog.identify("bios_MD.bin")!!))
+    }
+
+    @Test
+    fun needsSummarySaysOnlyTheMatchingRegionIsNeeded() {
+        val summary = BiosCatalog.needsSummary()
+        assertTrue(summary.contains("only the BIOS for the region your games are from"))
+        assertTrue(summary.contains("SG-1000 needs no BIOS"))
+        assertTrue(!summary.contains("BIOS required"))
     }
 
     @Test
@@ -80,6 +105,6 @@ class BiosCatalogTest {
     fun everySlotHasAUniqueCanonicalName() {
         val names = BiosCatalog.SLOTS.map { it.canonicalName.lowercase() }
         assertEquals(names.size, names.toSet().size)
-        assertEquals(7, names.size)
+        assertEquals(6, names.size)
     }
 }
