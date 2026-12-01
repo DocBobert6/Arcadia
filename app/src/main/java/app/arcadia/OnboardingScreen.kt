@@ -33,6 +33,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -158,7 +160,8 @@ private fun OnboardingGamesFolder(ink: androidx.compose.ui.graphics.Color, onNex
     }
 
     LaunchedEffect(folderUri) {
-        if (folderUri != null) scan(folderUri)
+        val uri = folderUri
+        if (uri != null) scan(uri)
     }
 
     val pickFolder = rememberLauncherForActivityResult(
