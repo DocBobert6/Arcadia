@@ -410,13 +410,14 @@ private fun OnboardingControls(ink: androidx.compose.ui.graphics.Color, onNext: 
     }
 }
 
-/** A full-width choice blade: selected = solid Sega blue, else navy. */
+/** A full-width choice blade: selected = solid Sega blue, else navy.
+ *  [onClick] is last so call sites can use a trailing lambda. */
 @Composable
 fun ChoiceBlade(
     label: String,
     selected: Boolean,
-    onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    onClick: () -> Unit,
 ) {
     Box(
         modifier = modifier

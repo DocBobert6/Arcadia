@@ -26,7 +26,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -227,8 +226,9 @@ fun LibraryScreen(
 private fun ArtCartTile(game: GameEntry, onLaunch: (GameEntry) -> Unit) {
     val context = LocalContext.current
     val artSource = AppSettings.artSource(context)
-    val art by produceState<Bitmap?>(initialValue = null, game.id, artSource) {
-        value = if (artSource == AppSettings.ART_GENERATED) {
+    var art by remember { mutableStateOf<Bitmap?>(null) }
+    LaunchedEffect(game.id, artSource) {
+        art = if (artSource == AppSettings.ART_GENERATED) {
             null
         } else {
             withContext(Dispatchers.IO) {
