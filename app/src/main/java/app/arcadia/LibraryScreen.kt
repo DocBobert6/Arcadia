@@ -5,6 +5,7 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -18,6 +19,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -132,11 +134,14 @@ fun LibraryScreen(
             }
             Spacer(Modifier.height(12.dp))
             // System-blade rail: all five systems, SG-1000 -> Sega CD.
-            LazyRow(
+            // A plain Row (not LazyRow): exactly five fixed blades,
+            // so all of them are always composed — including the
+            // last one, which a lazy row may never compose off-screen.
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
-                contentPadding = PaddingValues(end = 8.dp),
             ) {
-                items(GameSystem.entries, key = { it.name }) { system ->
+                for (system in GameSystem.entries) {
                     SystemBlade(
                         system = system,
                         count = counts[system] ?: 0,
