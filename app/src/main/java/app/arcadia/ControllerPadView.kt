@@ -104,6 +104,12 @@ fun PadRoundButton(
     interactive: Boolean = true,
 ) {
     val textMeasurer = rememberTextMeasurer()
+    // ArcadiaFonts.headline is a @Composable getter, so it must
+    // be resolved here in the composable body — the Canvas
+    // onDraw lambda below is a DrawScope, not a @Composable
+    // context, and calling it there fails compile
+    // (CI 46690369154: ControllerPadView.kt:203:43).
+    val headlineFont = ArcadiaFonts.headline
     Box(
         modifier = Modifier
             .size(size)
@@ -200,7 +206,7 @@ fun PadRoundButton(
             // boxes, fall back to the layout box.
             val labelStyle = TextStyle(
                 color = PadInkStrong,
-                fontFamily = ArcadiaFonts.headline,
+                fontFamily = headlineFont,
                 fontWeight = FontWeight.Bold,
                 fontStyle = androidx.compose.ui.text.font.FontStyle.Italic,
                 fontSize = faceLabelSp(spec).sp,
