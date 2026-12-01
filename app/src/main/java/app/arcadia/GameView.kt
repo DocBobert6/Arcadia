@@ -263,9 +263,12 @@ fun controllerButtonRects(
             val colLeft = { col: Int -> gridLeft + col * (facePx + gapPx) }
             if (pad.layout == PadLayout.GENESIS_SIX) {
                 // X/Y/Z row directly above A/B/C, smaller and
-                // centred in their columns.
+                // centred in their columns. Its bottom sits
+                // above the HIGHEST point of the arc (C's top),
+                // not above A's top — B and C rise into the row
+                // otherwise (the arc lifts C 79px at base scale).
                 val xyzPx = (facePx * ControllerPad.XYZ_SIZE_FACTOR).roundToInt()
-                val xyzBottom = aTop - gapPx
+                val xyzBottom = cTop - gapPx
                 val xyzTop = xyzBottom - xyzPx
                 for ((col, id) in listOf(0 to "x", 1 to "y", 2 to "z")) {
                     out += PlacedControl(
