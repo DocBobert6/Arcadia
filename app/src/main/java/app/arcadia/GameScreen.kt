@@ -423,9 +423,10 @@ private fun OverlayPad(
                             setPressed(p.id, value)
                             push()
                         },
-                    ) { pressed ->
-                        haptics.play(entry.system, controlFor(p.id), pressed)
-                    }
+                        onHaptic = { pressed ->
+                            haptics.play(entry.system, controlFor(p.id), pressed)
+                        },
+                    )
                 }
             }
         }

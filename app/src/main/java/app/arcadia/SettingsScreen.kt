@@ -105,6 +105,9 @@ fun SettingsScreen(
                 SettingsPage.LIBRARY -> SettingsLibrary(ink) { page = SettingsPage.MAIN }
                 SettingsPage.BIOS -> SettingsBios(ink) { page = SettingsPage.MAIN }
                 SettingsPage.CONTROLS -> SettingsControls(ink, onOpenOverlayEditor = { page = SettingsPage.OVERLAY_EDITOR }) { page = SettingsPage.MAIN }
+                // OVERLAY_EDITOR never reaches this Column: it is
+                // rendered full-screen above (see the early return).
+                SettingsPage.OVERLAY_EDITOR -> {}
                 SettingsPage.AUDIO -> SettingsAudio(ink) { page = SettingsPage.MAIN }
                 SettingsPage.CORES -> SettingsCores(ink) { page = SettingsPage.MAIN }
                 SettingsPage.BACKUP -> SettingsBackup(ink) { page = SettingsPage.MAIN }
