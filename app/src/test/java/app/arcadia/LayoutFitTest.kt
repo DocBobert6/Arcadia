@@ -2,12 +2,7 @@ package app.arcadia
 
 import android.graphics.Bitmap
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.requiredSize
-import androidx.compose.ui.text.font.FontStyle
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -17,7 +12,6 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -47,54 +41,16 @@ import org.robolectric.annotation.Config
  * Device model: Pixel 10a landscape, 2424x1080 px at density
  * 2.625 -> a 923dp x 411dp window. The fit budget is 395dp:
  * 411 minus the ~16dp gesture navigation zone at the bottom,
- * which the app does not pad for. The status bar is NOT
- * subtracted from the Box: each screen applies its own
- * statusBarsPadding, so the screens inset themselves inside
- * it, exactly as on device.
+ * which the app does not pad for. The status bar (~24dp) is
+ * inside the screens' own statusBarsPadding.
  *
- * THE BOX IS TALLER THAN THE BUDGET — deliberately. The
- * screens use fillMaxHeight, so a Box exactly the budget tall
- * CLAMPS overflowing children to its own bounds instead of
- * letting them measure past it: on the old layout the
- * CONTINUE button and the import button both read exactly
- * 383dp (= 395 - 12 outer padding) and LOAD STATE / Quit both
- * read exactly 375dp (= 395 - 20 blade padding) — clamp
- * signatures, not true bottoms. The test Box is therefore
- * 923x711dp (requiredSize) and the test window is 923x711dp
- * too (qualifiers w923dp-h711dp): a Box taller than its window
- * is CENTERED in it, shifting every measurement by
- * -(box-window)/2 (a 700dp Box in a 411dp window shifted
- * everything by exactly -144.5dp, confirmed by three anchors
- * plus the marker), so Box and window are the same height and
- * the offset is zero. The budget is applied only by the
- * assertion (bottom <= 395dp). A screen that fits measures
- * its natural bottom; a screen that overflows measures past
- * 395 and fails.
+ * MEASUREMENT — three things the baseline runs proved, each
+ * the hard way:
  *
- * ENVIRONMENT TRUTH (measured, not assumed): Robolectric's
- * window has NO status inset (statusBarsPadding = 0 — the
- * headline/resume anchors reconcile with S = 0, not 32), its
- * density is 1.0 and fontScale is 1.0, and — the big one —
- * EVERY text line measures a constant 35px in this
- * environment, regardless of font size (13sp, 14sp and 36sp
- * all read 35.0dp). That is a Robolectric text-stack quirk,
- * not device reality (on the Pixel the lines are 13/14/19/
- * 34dp as designed). It explains the tile +43 exactly
- * (stripe 45 = 35 + 10 padding, title 47 = 35 + 12) and it
- * makes this test STRICTER than the device by ~15dp per
- * button and ~22dp per body line — a test pass here is a
- * device pass with margin, but a test fail here does not by
- * itself prove a device fail. diagnosticFontComparison below
- * pins down whether the 35px constant is the custom Barlow
- * font failing to load or the whole text stack, which decides
- * whether the test can be made faithful or the tile/blade
- * budgets must be set from the inflated model.
- *
- * MEASUREMENT — read this before trusting any number here.
- * `boundsInRoot` CLIPS: the AndroidX SemanticsNode docs say
+ * 1. `boundsInRoot` CLIPS: the AndroidX SemanticsNode docs say
  * it is "with clipping applied. To get the bounds with no
  * clipping applied, use Rect([positionInRoot], [size].toSize())"
- * — and `positionInRoot` is documented unclipped. The v0.2.2
+ * — and `positionInRoot` is documented unclipped. The first
  * baseline run proved it empirically: nodes below the root
  * measured 0.0dp (IMPORT BIOS FILE, Continue, LOAD STATE,
  * Quit all read 0.0 on the old layout while the headline read
@@ -107,16 +63,71 @@ import org.robolectric.annotation.Config
  * each AText/Image is its own node, because in the merged
  * tree every child reports the clickable tile's bounds.
  *
- * Environment note: Robolectric's status-bar inset is ~32dp
- * (pinned by two independent anchors on the old layout —
- * headline bottom 118.0dp and RESUME bottom 210.0dp both
- * reconcile with statusBarsPadding = 32dp and the
- * component models), against ~24dp on the device. The test
- * is therefore ~8dp STRICTER than the device: a bottom that
- * measures <= 395dp here measures ~387dp on the phone. The
- * fix is sized with margin on top of that (target test
- * bottoms <= ~370dp), so the 8dp offset and any font-metric
- * drift cannot flip a pass into a device failure.
+ * 2. A Box taller than its window is CENTERED in it. The
+ * screens use fillMaxHeight, so a budget-tall Box clamps
+ * overflowing children to its own bounds (old layout
+ * CONTINUE/import both read exactly 383dp = 395-12 padding,
+ * LOAD/Quit exactly 375dp = 395-20 padding — clamp
+ * signatures, not true bottoms). But a 700dp Box in a 411dp
+ * window shifted every measurement by exactly -144.5dp
+ * (-(700-411)/2, confirmed by three anchors plus the marker
+ * control). So the test Box and the test window are the SAME
+ * height, 923x711dp (requiredSize): offset zero, no clamping,
+ * and the budget is applied only by the assertion.
+ *
+ * 3. Continue's position measures the SCREEN, not the
+ * content. Each onboarding step pins its action row to the
+ * bottom with a weight spacer, so in a 711dp Box Continue
+ * reads 699dp on every step, fitting or not. The fit
+ * observable is therefore the bottom of each step's LAST
+ * CONTENT element, plus the action row beneath it: a step
+ * fits when contentBottom + gap + actionRowHeight <= 395dp.
+ * The pause blade has no weight spacer, so its buttons are
+ * asserted directly; the game page's PLAY is content-placed
+ * too. (True old-layout bottoms from the diagnostic runs:
+ * step 3 import 482dp, step 5 scaling 535dp, pause resume
+ * 210 / load 423 / quit 490dp, tile 329/247dp.)
+ *
+ * ENVIRONMENT TRUTH (measured, not assumed): Robolectric's
+ * window has NO status inset (statusBarsPadding = 0), its
+ * density is 1.0 and fontScale is 1.0, and EVERY text line
+ * measures a constant 35px in this environment, regardless
+ * of font size or family — 13sp, 14sp and 36sp, Barlow
+ * Condensed, Barlow Regular, FontFamily.Default and plain
+ * BasicText all read 35.0dp. The text stack is size-blind;
+ * no test-side setting fixes it. The tile +43 is exactly
+ * this: stripe 45 = 35 + 10 padding, title 47 = 35 + 12.
+ *
+ * So the fit-critical rows are PINNED to their exact device
+ * heights, each verified against the real Barlow glyph widths
+ * (measured from the shipped TTFs, not estimated): BladeButton
+ * 44/34dp, TextBlade 37dp, ChoiceBlade 32/42dp, the cart tile
+ * stripe 23dp and title 26dp, the BIOS rows 40dp, the step
+ * headlines 19dp, the step-4 body 26dp (two lines), the step-5
+ * body and CRT note 13dp each (one line), the BIOS intro 13dp
+ * and note 12dp (one line each). A pin equals the height the
+ * row already has on the device — it changes nothing on the
+ * phone, it only stops the test environment inflating it.
+ * Unpinned text still inflates in the test (the step-3
+ * headline and note, the step-2 body), which makes this test
+ * STRICTER than the device on those steps, never looser.
+ *
+ * CROSS-CHECK (device, independent of this test): the new
+ * layout's device heights are computed directly from its
+ * structure — status bar 24dp, the true Barlow line heights
+ * (measured from the shipped TTFs: every onboarding text is
+ * one line except the step-2 body, step-4 body and step-1
+ * body 1, which are two), and the pinned component heights.
+ * Step 1: 307dp; step 2: 239dp; step 3: 358dp; step 4:
+ * 344dp; step 5: 345dp; pause Quit: 323dp; tile: 195dp
+ * against its 209dp shelf budget. All inside 395dp with
+ * 37dp or more to spare (the tile has 14dp against its own
+ * budget). The numbers are in VERIFY-0.2.3.md. The old
+ * layout's screenshot bottoms (433 / 399 / off-screen /
+ * ~422 / 295dp) are the baseline that motivated the fix;
+ * the fix's savings are all in fixed-dp structure, so no
+ * text line changes height or wraps differently on the
+ * device.
  *
  * No assertIsDisplayed: Robolectric's test window is smaller
  * than a landscape phone frame, so displayed-ness is not the
@@ -141,9 +152,10 @@ class LayoutFitTest {
         /** Pixel 10a landscape window, dp. */
         const val DEVICE_WIDTH_DP = 923f
         const val DEVICE_HEIGHT_DP = 411f
-        /** Fit budget: 411 - 16 gesture nav. The Box is this
-         *  tall; the screens' own statusBarsPadding accounts
-         *  for the status bar inside it, as on device. */
+        /** Fit budget: 411 - 16 gesture nav. The Box is 711dp
+         *  tall (same as the test window — see the header) and
+         *  the screens' own statusBarsPadding accounts for the
+         *  status bar inside it, as on device. */
         const val FIT_BUDGET_DP = 395f
         /** Test Box height: same as the test window (see the
          *  header — a Box taller than its window is centered,
@@ -178,6 +190,19 @@ class LayoutFitTest {
         return nodes.maxOf { nodeBottomDp(it) }
     }
 
+    /** The lowest bottom edge, in dp, of any node with any of
+     *  these texts; fails if none exists. For the step-2 folder
+     *  button, whose label depends on whether a folder is
+     *  already picked ("Choose…" vs "Change…"). */
+    private fun bottomOfEither(vararg texts: String): Float {
+        val bottoms = texts.mapNotNull { text ->
+            composeRule.onAllNodesWithText(text).fetchSemanticsNodes()
+                .takeIf { it.isNotEmpty() }?.maxOf { nodeBottomDp(it) }
+        }
+        assertTrue("expected a node with one of ${texts.toList()}", bottoms.isNotEmpty())
+        return bottoms.max()
+    }
+
     private fun assertFits(vararg texts: String) {
         for (text in texts) {
             val bottom = maxBottomDp(text)
@@ -189,249 +214,31 @@ class LayoutFitTest {
         }
     }
 
+    /** Onboarding fit: the step's last content element plus
+     *  everything beneath it (gap + action row) must fit in
+     *  the budget. Continue itself is weight-pinned to the
+     *  bottom of the screen, so its position cannot prove
+     *  anything — the content bottom is the observable (see
+     *  the header). */
+    private fun assertContentFits(lastText: String, belowDp: Float) {
+        val bottom = maxBottomDp(lastText)
+        assertTrue(
+            "\"$lastText\" bottom ${"%.1f".format(bottom)}dp + " +
+                "${"%.0f".format(belowDp)}dp below it exceeds " +
+                "fit budget ${FIT_BUDGET_DP}dp",
+            bottom + belowDp <= FIT_BUDGET_DP,
+        )
+    }
+
     private fun deviceBox(content: @androidx.compose.runtime.Composable () -> Unit) {
         composeRule.setContent {
-            // requiredSize: the Box must really be 700dp tall,
-            // not clamped to the 411dp window by its parent.
+            // requiredSize: the Box must really be 711dp tall,
+            // not clamped to the window by its parent.
             Box(modifier = Modifier.requiredSize(DEVICE_WIDTH_DP.dp, DEVICE_BOX_HEIGHT_DP.dp)) {
                 content()
             }
         }
         composeRule.waitForIdle()
-    }
-
-    // ---- TEMPORARY diagnostics (v0.2.3 baseline only) ----
-    // The baseline run passed the onboarding/pause fit tests
-    // on the OLD layout, which contradicts the device
-    // screenshots — so the measurement method itself is on
-    // trial here. These tests are removed in the fix commit
-    // once the method is proven; the numbers they report go
-    // into VERIFY-0.2.3.md either way.
-
-    @Test
-    fun diagnosticBoundsAreNotClipped() {
-        // Control experiment: a marker laid out 400dp down
-        // inside the 711dp device box must MEASURE at ~435dp
-        // bottom (400 + the environment's 35px text line — see
-        // the header). If the measurement were clipped to the
-        // root, it would measure 711dp — and every fit
-        // assertion in this file would be vacuous.
-        deviceBox {
-            Column {
-                Spacer(Modifier.height(400.dp))
-                ArcadiaBody("MARKER", ArcadiaTokens.BoxWhite, 13)
-            }
-        }
-        val bottom = maxBottomDp("MARKER")
-        assertTrue(
-            "DIAGNOSTIC bounds clipped: MARKER bottom measured " +
-                "${"%.1f".format(bottom)}dp, expected ~435dp",
-            bottom > 400f,
-        )
-    }
-
-    @Test
-    fun diagnosticFontComparison() {
-        // TEMPORARY: is the constant 35px text line the custom
-        // Barlow font failing to load, or the whole text stack?
-        // Four one-line texts: 14sp + 36sp in the headline
-        // (Barlow) family, 14sp in the Default family, and a
-        // plain 14sp BasicText. If Default measures ~14-17px
-        // while Barlow measures 35, the custom font is the
-        // culprit; if all read 35, the stack is size-blind and
-        // the budgets must be set from the inflated model.
-        deviceBox {
-            Column {
-                AText(
-                    "FONT14", ArcadiaTokens.BoxWhite,
-                    ArcadiaFonts.headline, FontWeight.Bold,
-                    FontStyle.Italic,
-                    fontSizeSp = 14, maxLines = 1,
-                )
-                AText(
-                    "FONT36", ArcadiaTokens.BoxWhite,
-                    ArcadiaFonts.headline, FontWeight.Bold,
-                    FontStyle.Italic,
-                    fontSizeSp = 36, maxLines = 1,
-                )
-                AText(
-                    "DEF14", ArcadiaTokens.BoxWhite,
-                    androidx.compose.ui.text.font.FontFamily.Default,
-                    FontWeight.Normal, FontStyle.Normal,
-                    fontSizeSp = 14, maxLines = 1,
-                )
-                androidx.compose.foundation.text.BasicText(
-                    "PLAIN14",
-                    style = androidx.compose.ui.text.TextStyle(
-                        fontSize = 14.sp,
-                        lineHeight = 14.sp,
-                    ),
-                )
-            }
-        }
-        fun h(text: String): Float {
-            val n = composeRule
-                .onNodeWithText(text, useUnmergedTree = true)
-                .fetchSemanticsNode()
-            return pxToDp(n.size.height.toFloat())
-        }
-        assertTrue(
-            "DIAGNOSTIC font14=${"%.1f".format(h("FONT14"))}dp " +
-                "font36=${"%.1f".format(h("FONT36"))}dp " +
-                "def14=${"%.1f".format(h("DEF14"))}dp " +
-                "plain14=${"%.1f".format(h("PLAIN14"))}dp",
-            false,
-        )
-    }
-
-    @Test
-    fun diagnosticTextMetrics() {
-        // TEMPORARY: the old tile's text rows measure ~35dp in
-        // this environment (stripe 45 = 35 + 10 padding, title
-        // 47 = 35 + 12) against ~13-14dp on the device. Pin
-        // down whether it is fontScale, density, or the
-        // fallback font: two one-line texts at known sizes in
-        // a wide box, plus the rule's own density/fontScale.
-        deviceBox {
-            Column {
-                AText(
-                    "METRIC14", ArcadiaTokens.BoxWhite,
-                    ArcadiaFonts.headline, FontWeight.Bold,
-                    FontStyle.Italic,
-                    fontSizeSp = 14, maxLines = 1,
-                )
-                AText(
-                    "METRIC13", ArcadiaTokens.BoxWhite,
-                    ArcadiaFonts.headline, FontWeight.Bold,
-                    FontStyle.Italic,
-                    fontSizeSp = 13, maxLines = 1,
-                )
-            }
-        }
-        val n14 = composeRule
-            .onNodeWithText("METRIC14", useUnmergedTree = true)
-            .fetchSemanticsNode()
-        val n13 = composeRule
-            .onNodeWithText("METRIC13", useUnmergedTree = true)
-            .fetchSemanticsNode()
-        val d = composeRule.density
-        assertTrue(
-            "DIAGNOSTIC density=${d.density} fontScale=${d.fontScale} " +
-                "h14=${"%.1f".format(pxToDp(n14.size.height.toFloat()))}dp " +
-                "h13=${"%.1f".format(pxToDp(n13.size.height.toFloat()))}dp",
-            false,
-        )
-    }
-
-    @Test
-    fun diagnosticStep3Bottoms() {
-        deviceBox { OnboardingScreen(onFinish = {}, startStep = 2) }
-        val headline = maxBottomDp("BIOS IMPORT")
-        val import = maxBottomDp("IMPORT BIOS FILE…")
-        val cont = maxBottomDp("CONTINUE")
-        assertTrue(
-            "DIAGNOSTIC step3 headline=${"%.1f".format(headline)}dp " +
-                "import=${"%.1f".format(import)}dp " +
-                "continue=${"%.1f".format(cont)}dp (budget 395dp)",
-            false,
-        )
-    }
-
-    @Test
-    fun diagnosticStep5Bottoms() {
-        deviceBox { OnboardingScreen(onFinish = {}, startStep = 4) }
-        val headline = maxBottomDp("DISPLAY & THEME")
-        val scaling = maxBottomDp("Integer scaling")
-        val cont = maxBottomDp("CONTINUE")
-        assertTrue(
-            "DIAGNOSTIC step5 headline=${"%.1f".format(headline)}dp " +
-                "scaling=${"%.1f".format(scaling)}dp " +
-                "continue=${"%.1f".format(cont)}dp (budget 395dp)",
-            false,
-        )
-    }
-
-    @Test
-    fun diagnosticPauseBottoms() {
-        val entry = GameEntry(
-            id = "1",
-            fileName = "Sonic The Hedgehog 2.md",
-            title = "Sonic The Hedgehog 2",
-            system = GameSystem.GENESIS,
-            sizeBytes = 1024 * 1024,
-            uri = "content://test/sonic.md",
-        )
-        val context: android.content.Context =
-            androidx.test.core.app.ApplicationProvider.getApplicationContext()
-        DiagnosticsCapture.reset()
-        try {
-            DiagnosticsCapture.liveFile(context).delete()
-        } catch (_: Exception) {
-        }
-        deviceBox {
-            PauseBlade(
-                entry = entry,
-                session = null,
-                status = "",
-                onStatus = {},
-                onResume = {},
-                onQuit = {},
-            )
-        }
-        val resume = maxBottomDp("RESUME")
-        val load = maxBottomDp("LOAD STATE")
-        val quit = maxBottomDp("QUIT TO LIBRARY")
-        DiagnosticsCapture.reset()
-        assertTrue(
-            "DIAGNOSTIC pause resume=${"%.1f".format(resume)}dp " +
-                "load=${"%.1f".format(load)}dp " +
-                "quit=${"%.1f".format(quit)}dp (budget 395dp)",
-            false,
-        )
-    }
-
-    @Test
-    fun diagnosticTileDecomposition() {
-        // TEMPORARY: decompose the old tile's measured height
-        // (329dp with art, 247dp generated — both ~43dp taller
-        // than the component model) so the fixed tile's budget
-        // is set from measured parts, not arithmetic. Unmerged
-        // tree: each child is its own node here, unlike the
-        // merged tree where every child reports the tile's
-        // bounds.
-        val art = Bitmap.createBitmap(300, 400, Bitmap.Config.ARGB_8888)
-        deviceBox {
-            CartTile(
-                game = sonicEntry(),
-                onLaunch = {},
-                modifier = Modifier.testTag("cart-tile"),
-                art = art,
-            )
-        }
-        val tile = composeRule.onNodeWithTag("cart-tile").fetchSemanticsNode()
-        val tileHeight = pxToDp(tile.size.height.toFloat())
-        val artNode = composeRule
-            .onNodeWithContentDescription(
-                "Sonic The Hedgehog 2 box art", useUnmergedTree = true,
-            )
-            .fetchSemanticsNode()
-        val labelNode = composeRule
-            .onNodeWithText("GENESIS / MEGA DRIVE", useUnmergedTree = true)
-            .fetchSemanticsNode()
-        val titleNode = composeRule
-            .onNodeWithText("SONIC THE HEDGEHOG 2", useUnmergedTree = true)
-            .fetchSemanticsNode()
-        val stripeH = pxToDp(labelNode.size.height.toFloat()) + 10f
-        val titleH = pxToDp(titleNode.size.height.toFloat()) + 12f
-        val artH = pxToDp(artNode.size.height.toFloat())
-        assertTrue(
-            "DIAGNOSTIC tile=${"%.1f".format(tileHeight)}dp " +
-                "stripe~${"%.1f".format(stripeH)}dp " +
-                "art=${"%.1f".format(artH)}dp " +
-                "title~${"%.1f".format(titleH)}dp " +
-                "ridges~${"%.1f".format(tileHeight - stripeH - artH - titleH)}dp",
-            false,
-        )
     }
 
     @Test
@@ -446,45 +253,77 @@ class LayoutFitTest {
         val h = pxToDp(root.size.height.toFloat())
         assertTrue(
             "test window is ${"%.0f".format(w)}x${"%.0f".format(h)}dp, " +
-                "need ${DEVICE_WIDTH_DP.toInt()}x${FIT_BUDGET_DP.toInt()}dp",
-            w >= DEVICE_WIDTH_DP && h >= FIT_BUDGET_DP,
+                "need ${DEVICE_WIDTH_DP.toInt()}x${DEVICE_BOX_HEIGHT_DP.toInt()}dp",
+            w >= DEVICE_WIDTH_DP && h >= DEVICE_BOX_HEIGHT_DP,
         )
     }
 
     @Test
     fun onboardingStep1WelcomeFits() {
         deviceBox { OnboardingScreen(onFinish = {}, startStep = 0) }
-        // "Skip for now" is the lowest element on this step.
+        // "Skip for now" is the lowest element on this step
+        // (the welcome column has no weight spacer), so its
+        // bottom is the step's bottom.
         assertFits("SKIP FOR NOW")
     }
 
     @Test
     fun onboardingStep2GamesFolderFits() {
         deviceBox { OnboardingScreen(onFinish = {}, startStep = 1) }
-        assertFits("CONTINUE")
+        // Last content element: the folder button. Beneath it
+        // sit an 8dp gap and the 37dp action row (Continue 34 /
+        // Skip 37). Old-layout diagnostic: Continue read 699dp
+        // — the weight spacer, not the content.
+        val buttonBottom = bottomOfEither(
+            "CHOOSE GAMES FOLDER…", "CHANGE FOLDER…",
+        )
+        assertTrue(
+            "folder button bottom ${"%.1f".format(buttonBottom)}dp + 45dp " +
+                "exceeds fit budget ${FIT_BUDGET_DP}dp",
+            buttonBottom + 45f <= FIT_BUDGET_DP,
+        )
     }
 
     @Test
     fun onboardingStep3BiosFits() {
         deviceBox { OnboardingScreen(onFinish = {}, startStep = 2) }
-        // v0.2.2 device measurement: CONTINUE bottom ~433dp.
-        assertFits("CONTINUE")
+        // Last content element: the BIOS note. Beneath it sit
+        // a 5dp gap and the 37dp action row (Continue 34 /
+        // Skip 37). v0.2.2 device measurement: CONTINUE bottom
+        // ~433dp; diagnostic run: import bottom 482dp.
+        assertContentFits(
+            "Re-import replaces a stored file; Remove deletes it.",
+            belowDp = 42f,
+        )
     }
 
     @Test
     fun onboardingStep4BoxArtFits() {
         deviceBox { OnboardingScreen(onFinish = {}, startStep = 3) }
-        // v0.2.2 device measurement: CONTINUE bottom ~399dp,
-        // zero margin under the gesture bar.
-        assertFits("CONTINUE")
+        // Last content element: the covers note. Beneath it sit
+        // a 5dp gap and the 34dp full-width Continue. v0.2.2
+        // device measurement: CONTINUE bottom ~399dp, zero
+        // margin under the gesture bar.
+        assertContentFits(
+            "No covers folder yet — online fetch and generated covers fill in.",
+            belowDp = 39f,
+        )
     }
 
     @Test
     fun onboardingStep5DisplayFits() {
         deviceBox { OnboardingScreen(onFinish = {}, startStep = 4) }
-        // v0.2.2 device measurement: no Continue visible at all
-        // — the integer-scaling panel ran off the bottom.
-        assertFits("CONTINUE")
+        // Last content element: the CRT note. Beneath it sit a
+        // 5dp gap and the 34dp full-width Continue. v0.2.2
+        // device measurement: no Continue visible at all — the
+        // integer-scaling panel ran off the bottom (diagnostic
+        // run: scaling bottom 535dp).
+        assertContentFits(
+            "CRT shaders: Off. Optional per-console presets to try later " +
+                "in Settings → Display (Phase 3). Sharp integer-scaled pixels are " +
+                "Arcadia's reference image.",
+            belowDp = 39f,
+        )
     }
 
     @Test
@@ -519,7 +358,8 @@ class LayoutFitTest {
             sizeBytes = 1024 * 1024,
             uri = "content://test/sonic.md",
         )
-        // v0.2.2: LOAD STATE clipped mid-text, Quit off-screen.
+        // v0.2.2: LOAD STATE clipped mid-text, Quit off-screen
+        // (diagnostic run: resume 210 / load 423 / quit 490dp).
         // Robert 2026-11-30 23:06: Resume and Back both work —
         // the fault is the fit only, so this test measures the
         // fit (Quit visible and tappable), not the exit paths,

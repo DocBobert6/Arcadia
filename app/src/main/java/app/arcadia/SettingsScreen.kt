@@ -126,7 +126,7 @@ private fun SettingsHub(ink: Color, onOpen: (SettingsPage) -> Unit) {
     CheckerStrip()
     Spacer(Modifier.height(6.dp))
     StripedRow {
-        ArcadiaHeadline("Arcadia 0.2.2", ink, 20)
+        ArcadiaHeadline("Arcadia 0.2.3", ink, 20)
     }
     HubRow("Appearance", "Theme, display, CRT shaders", ink) { onOpen(SettingsPage.APPEARANCE) }
     HubRow("Library", "Games folder, covers folder, art cache", ink) { onOpen(SettingsPage.LIBRARY) }
@@ -135,7 +135,7 @@ private fun SettingsHub(ink: Color, onOpen: (SettingsPage) -> Unit) {
     HubRow("Audio", "Low-pass, Nuked FM, Butterworth filters", ink) { onOpen(SettingsPage.AUDIO) }
     HubRow("Cores", "Genesis Plus GX info", ink) { onOpen(SettingsPage.CORES) }
     HubRow("Backup", "What is kept, export settings", ink) { onOpen(SettingsPage.BACKUP) }
-    HubRow("About", "Arcadia 0.2.2, licences, trademark", ink) { onOpen(SettingsPage.ABOUT) }
+    HubRow("About", "Arcadia 0.2.3, licences, trademark", ink) { onOpen(SettingsPage.ABOUT) }
     HubRow("Diagnostics", "Library scan, diagnostics capture", ink) { onOpen(SettingsPage.DIAGNOSTICS) }
     HubRow("Help", "Run setup again", ink) { onOpen(SettingsPage.HELP) }
 }
@@ -663,7 +663,7 @@ private fun SettingsAbout(ink: Color, onBack: () -> Unit) {
     SettingsHeading("About", ink)
     StripedRow {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            ArcadiaHeadline("Arcadia 0.2.2", ink, 20)
+            ArcadiaHeadline("Arcadia 0.2.3", ink, 20)
             ArcadiaBody(
                 "Arcadia is unofficial and is not affiliated with or endorsed by Sega. " +
                     "Sega, Genesis, Mega Drive, Master System, Game Gear, Sega CD and " +

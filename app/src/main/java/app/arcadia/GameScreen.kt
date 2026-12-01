@@ -305,6 +305,16 @@ private fun PadButton(
  * The pause menu as a blue blade sliding in from the left over the
  * dimmed game (150-220 ms stripe-wipe, instant cut under reduced
  * motion). Never a centred dialog.
+ *
+ * v0.2.3 fit: the blade's content was ~422 dp tall in a ~387 dp
+ * blade, so LOAD STATE was clipped mid-text and Quit sat
+ * off-screen — Robert could resume (Resume and Back both work,
+ * confirmed by him 2026-11-30 23:06; the Resume/Back paths are
+ * NOT touched by this fix) but could not quit out to the
+ * library. The content is now ~318 dp (compact blades, 8 dp
+ * spacing, 14 dp padding, smaller title), so every button
+ * including Quit is visible and tappable; LayoutFitTest
+ * measures Quit's bottom edge at the device viewport.
  */
 @Composable
 fun PauseBlade(
@@ -335,22 +345,27 @@ fun PauseBlade(
                 // v0.1.2 diagnosis: the full-height blade's top
                 // must clear the status bar under edge-to-edge.
                 .statusBarsPadding()
-                .padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            ArcadiaHeadline("Paused", ArcadiaTokens.BoxWhite, 36)
+            ArcadiaHeadline("Paused", ArcadiaTokens.BoxWhite, 32)
             Box(
                 modifier = Modifier
                     .width(96.dp)
                     .height(5.dp)
                     .background(ArcadiaTokens.GenesisRed),
             )
-            ArcadiaHeadline(entry.title, ArcadiaTokens.MistBlue, 20)
+            ArcadiaHeadline(entry.title, ArcadiaTokens.MistBlue, 18, maxLines = 2)
             if (status.isNotEmpty()) {
                 ArcadiaBody(status, ArcadiaTokens.BoxWhite)
             }
-            Spacer(Modifier.height(8.dp))
-            BladeButton("Resume", onClick = onResume, modifier = Modifier.fillMaxWidth())
+            Spacer(Modifier.height(4.dp))
+            BladeButton(
+                "Resume",
+                onClick = onResume,
+                compact = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
             // v0.2.2: the capture moved off the game page (it
             // pushed PLAY below the fold). Start it here mid-game,
             // or arm it before launching in Settings → Diagnostics
@@ -365,6 +380,7 @@ fun PauseBlade(
                         onStatus("Capture started — it records from now until you export.")
                     },
                     primary = false,
+                    compact = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
@@ -385,6 +401,7 @@ fun PauseBlade(
                         }
                     },
                     primary = false,
+                    compact = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
@@ -396,6 +413,7 @@ fun PauseBlade(
                     onStatus(if (ok) "State saved." else "State save failed.")
                 },
                 primary = false,
+                compact = true,
                 modifier = Modifier.fillMaxWidth(),
             )
             BladeButton(
@@ -405,6 +423,7 @@ fun PauseBlade(
                     onStatus(if (ok) "State loaded." else "No saved state yet.")
                 },
                 primary = false,
+                compact = true,
                 enabled = session?.hasState() == true,
                 modifier = Modifier.fillMaxWidth(),
             )

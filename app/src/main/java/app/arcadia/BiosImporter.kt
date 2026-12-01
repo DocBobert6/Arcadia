@@ -82,7 +82,7 @@ fun BiosImporter(ink: androidx.compose.ui.graphics.Color, compact: Boolean = fal
         }
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 8.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(if (compact) 5.dp else 8.dp)) {
         ArcadiaBody(
             if (compact) {
                 "Sega CD needs a BIOS for the region your games are from — " +
@@ -91,6 +91,12 @@ fun BiosImporter(ink: androidx.compose.ui.graphics.Color, compact: Boolean = fal
                 BiosCatalog.needsSummary()
             },
             ink, if (compact) 13 else 14,
+            // v0.2.3: the compact intro is one 13sp line on the
+            // device (measured 522dp of 883dp in Barlow Regular),
+            // pinned so the test measures the device height, not
+            // Robolectric's fixed 35px text lines (LayoutFitTest).
+            // The full form is longer and wraps — no pin there.
+            modifier = if (compact) Modifier.height(13.dp) else Modifier,
         )
         if (!compact) {
             ArcadiaBody(
@@ -119,6 +125,10 @@ fun BiosImporter(ink: androidx.compose.ui.graphics.Color, compact: Boolean = fal
             if (importing) "Importing…" else "Import BIOS file…",
             onClick = { pickBios.launch(arrayOf("*/*")) },
             enabled = !importing,
+            // v0.2.3: the compact blade buys back ~10dp on the
+            // BIOS step, where Continue was clipped ~22dp past
+            // the bottom edge on Robert's phone.
+            compact = compact,
             modifier = Modifier.fillMaxWidth(),
         )
         Spacer(Modifier.height(4.dp))
@@ -130,13 +140,20 @@ fun BiosImporter(ink: androidx.compose.ui.graphics.Color, compact: Boolean = fal
                     "A Sega CD game with no matching BIOS opens this importer instead of failing."
             },
             ArcadiaTokens.Slate, 12,
+            // v0.2.3: the compact note is one 12sp line on the
+            // device; pinned for the same reason as the intro
+            // above. The full form wraps — no pin there.
+            modifier = if (compact) Modifier.height(12.dp) else Modifier,
         )
     }
 }
 
 /** One compact status row: label + status on two tight lines,
  *  in a light panel (not a StripedRow — its 14 dp padding would
- *  push the six rows past the no-scroll budget). */
+ *  push the six rows past the no-scroll budget). v0.2.3: the
+ *  stripe is 40 dp (was 46) and the type a point smaller —
+ *  the grid drops from ~150 dp to ~132 dp, which is what the
+ *  BIOS step needed to bring Continue back on screen. */
 @Composable
 private fun BiosRowCompact(
     row: BiosStore.BiosStatus,
@@ -150,19 +167,26 @@ private fun BiosRowCompact(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            // v0.2.3: pinned to 40dp — the row is already 40dp
+            // on the device (the blue bar is height(40.dp) and
+            // the two text lines + padding come to 32dp), so the
+            // pin changes nothing on the phone. In Robolectric
+            // the two lines measure 70dp and would otherwise
+            // stretch the row to 78dp and the grid to ~246dp.
+            .height(40.dp)
             .background(if (dark) ArcadiaTokens.DarkPanel2 else ArcadiaTokens.BoxWhite),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
             modifier = Modifier
                 .width(4.dp)
-                .height(46.dp)
+                .height(40.dp)
                 .background(ArcadiaTokens.SegaBlue),
         )
         Row(
             modifier = Modifier
                 .weight(1f)
-                .padding(horizontal = 10.dp, vertical = 5.dp),
+                .padding(horizontal = 10.dp, vertical = 4.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -171,7 +195,7 @@ private fun BiosRowCompact(
                     row.slot.systemLabel +
                         (if (row.slot.region != null) " — ${row.slot.region}" else "") +
                         " · " + BiosCatalog.slotLabel(row.slot),
-                    ink, 14,
+                    ink, 13,
                 )
                 ArcadiaBody(
                     if (row.ready) {
@@ -181,7 +205,7 @@ private fun BiosRowCompact(
                     } else {
                         "${row.slot.canonicalName} — Missing"
                     },
-                    ink, 12,
+                    ink, 11,
                 )
             }
             if (row.ready) {

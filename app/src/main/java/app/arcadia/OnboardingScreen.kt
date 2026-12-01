@@ -57,6 +57,30 @@ import kotlinx.coroutines.withContext
  * the screen again, scrolling would hide the failure instead
  * of showing it.
  *
+ * v0.2.3 — that rule was TRUE in the code and FALSE on the
+ * device: the v0.2.2 steps were taller than the viewport, so
+ * Continue was clipped at the bottom edge on Steps 3 and 4
+ * and invisible entirely on Step 5 (the integer-scaling panel
+ * had ballooned — see StripedRow). The real budget is 395 dp
+ * (411 minus the ~16 dp gesture navigation zone; the ~24 dp
+ * status bar is inside the screens' own statusBarsPadding).
+ * v0.2.3 shrinks every step to fit (compact blades, a shorter
+ * wordmark, tighter BIOS rows, a compact scaling panel) and
+ * proves it with LayoutFitTest — which asserts the measured
+ * bottom of each step's last content element plus the action
+ * row beneath it, not Continue itself: Continue is pinned to
+ * the bottom of the screen by a weight spacer, so its
+ * position measures the screen, not the content. A step fits
+ * when its content + action row fit in 395 dp.
+ *
+ * Two environment facts shape the proof (see LayoutFitTest):
+ * Robolectric lays every text line out at a fixed 35px, so
+ * the fit-critical rows are pinned to their exact device
+ * heights (BladeButton 44/34, TextBlade 37, ChoiceBlade
+ * 32/42, the BIOS rows 40, the step headlines/bodies/notes
+ * below) — each pin equals the device height, measured from
+ * the Barlow metrics, so nothing changes on the phone.
+ *
  * Theme preview (v0.2.2): the Display & theme step previews
  * live — tapping LIGHT turns this very page light immediately
  * (and DARK turns it dark), because the screen's colours are
@@ -94,7 +118,7 @@ fun OnboardingScreen(onFinish: () -> Unit, startStep: Int? = null) {
             .fillMaxSize()
             .background(bg)
             .statusBarsPadding()
-            .padding(horizontal = 20.dp, vertical = 12.dp),
+            .padding(horizontal = 20.dp, vertical = 10.dp),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -135,7 +159,7 @@ private fun OnboardingWelcome(ink: androidx.compose.ui.graphics.Color, onNext: (
             painter = painterResource(R.drawable.boot_wordmark),
             contentDescription = "ARCADIA",
             contentScale = ContentScale.Fit,
-            modifier = Modifier.fillMaxWidth().height(84.dp).padding(horizontal = 80.dp),
+            modifier = Modifier.fillMaxWidth().height(64.dp).padding(horizontal = 80.dp),
         )
         ArcadiaBody(
             "Arcadia is a frontend for playing your own Sega games — " +
@@ -221,7 +245,12 @@ private fun OnboardingGamesFolder(ink: androidx.compose.ui.graphics.Color, onNex
         }
         Spacer(Modifier.weight(1f))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            BladeButton("Continue", onClick = onNext, modifier = Modifier.weight(1f))
+            BladeButton(
+                "Continue",
+                onClick = onNext,
+                compact = true,
+                modifier = Modifier.weight(1f),
+            )
             TextBlade("Skip — add later in Settings", onClick = onNext)
         }
     }
@@ -231,13 +260,18 @@ private fun OnboardingGamesFolder(ink: androidx.compose.ui.graphics.Color, onNex
 private fun OnboardingBios(ink: androidx.compose.ui.graphics.Color, onNext: () -> Unit) {
     Column(
         modifier = Modifier.fillMaxSize(),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp),
     ) {
-        ArcadiaHeadline("BIOS import", ink, 22)
+        ArcadiaHeadline("BIOS import", ink, 20)
         BiosImporter(ink, compact = true)
         Spacer(Modifier.weight(1f))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            BladeButton("Continue", onClick = onNext, modifier = Modifier.weight(1f))
+            BladeButton(
+                "Continue",
+                onClick = onNext,
+                compact = true,
+                modifier = Modifier.weight(1f),
+            )
             TextBlade("Skip", onClick = onNext)
         }
     }
@@ -281,14 +315,21 @@ private fun OnboardingBoxArt(ink: androidx.compose.ui.graphics.Color, onNext: ()
 
     Column(
         modifier = Modifier.fillMaxSize(),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp),
     ) {
-        ArcadiaHeadline("Box art", ink, 22)
+        // v0.2.3: pinned to 19dp (one 20sp line at 0.95) — see
+        // the file header; the test environment would otherwise
+        // measure this headline at 35dp.
+        ArcadiaHeadline("Box art", ink, 20, modifier = Modifier.height(19.dp))
         ArcadiaBody(
             "Covers come from your covers folder first, then the internet, " +
                 "then a generated title cover — the library never waits for art. " +
                 "Changeable any time in Settings → Library.",
             ink, 13,
+            // v0.2.3: two 13sp lines on the device (measured
+            // 906dp of 883dp in Barlow Regular) — pinned to 26dp
+            // for the same reason as the headline above.
+            modifier = Modifier.height(26.dp),
         )
         ChoiceBlade(
             label = "Covers folder + online fetch + generated covers",
@@ -312,15 +353,31 @@ private fun OnboardingBoxArt(ink: androidx.compose.ui.graphics.Color, onNext: ()
             BladeButton(
                 if (coversUri == null) "Choose covers folder…" else "Change covers folder…",
                 onClick = { pickCovers.launch(null) },
+                compact = true,
             )
             if (coversUri != null && coversCount != null) {
-                ArcadiaBody("$coversCount cover image(s) found in the covers folder.", ink, 13)
+                ArcadiaBody(
+                    "$coversCount cover image(s) found in the covers folder.", ink, 13,
+                    // v0.2.3: one 13sp line on the device — pinned
+                    // (see the headline above).
+                    modifier = Modifier.height(13.dp),
+                )
             } else if (coversUri == null) {
-                ArcadiaBody("No covers folder yet — online fetch and generated covers fill in.", ink, 13)
+                ArcadiaBody(
+                    "No covers folder yet — online fetch and generated covers fill in.", ink, 13,
+                    // v0.2.3: one 13sp line on the device — pinned
+                    // (see the headline above).
+                    modifier = Modifier.height(13.dp),
+                )
             }
         }
         Spacer(Modifier.weight(1f))
-        BladeButton("Continue", onClick = onNext, modifier = Modifier.fillMaxWidth())
+        BladeButton(
+            "Continue",
+            onClick = onNext,
+            compact = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
     }
 }
 
@@ -344,10 +401,18 @@ private fun OnboardingDisplay(
 
     Column(
         modifier = Modifier.fillMaxSize(),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp),
     ) {
-        ArcadiaHeadline("Display & theme", ink, 22)
-        ArcadiaBody("Theme — the page previews live as you tap:", ink, 13)
+        // v0.2.3: pinned to the exact device heights (see the
+        // Box art step above): headline one 20sp line (19dp),
+        // theme line one 13sp line (13dp), CRT note one 13sp
+        // line (13dp — measured 821dp of 883dp in Barlow
+        // Regular, so it does not wrap on the device).
+        ArcadiaHeadline("Display & theme", ink, 20, modifier = Modifier.height(19.dp))
+        ArcadiaBody(
+            "Theme — the page previews live as you tap:", ink, 13,
+            modifier = Modifier.height(13.dp),
+        )
         ChoiceBlade("Light", theme == AppSettings.THEME_LIGHT, compact = true) {
             chooseTheme(AppSettings.THEME_LIGHT)
         }
@@ -357,11 +422,15 @@ private fun OnboardingDisplay(
         ChoiceBlade("System", theme == AppSettings.THEME_SYSTEM, compact = true) {
             chooseTheme(AppSettings.THEME_SYSTEM)
         }
-        // The switch sits inside a panel with clear margins, so
-        // its blade cut can never read as clipped at the edge
-        // (v0.2.0 audit item 10 — it was the blade design, but
-        // the panel makes that unambiguous).
-        StripedRow {
+        // v0.2.3: the switch is a compact StripedRow — one tight
+        // row, not a panel. The old StripedRow ballooned to fill
+        // the remaining screen height (its fillMaxHeight stripe
+        // measured against the Column's max constraint), a huge
+        // mostly-empty slab that pushed the CRT note and Continue
+        // off the bottom entirely. height(IntrinsicSize.Min) in
+        // StripedRow pins it to its content; the compact padding
+        // keeps it a single row.
+        StripedRow(compact = true) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -375,13 +444,19 @@ private fun OnboardingDisplay(
             }
         }
         ArcadiaBody(
-            "CRT shaders: Off. They are optional per-console presets to try later " +
+            "CRT shaders: Off. Optional per-console presets to try later " +
                 "in Settings → Display (Phase 3). Sharp integer-scaled pixels are " +
                 "Arcadia's reference image.",
             ink, 13,
+            modifier = Modifier.height(13.dp),
         )
         Spacer(Modifier.weight(1f))
-        BladeButton("Continue", onClick = onNext, modifier = Modifier.fillMaxWidth())
+        BladeButton(
+            "Continue",
+            onClick = onNext,
+            compact = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
     }
 }
 
@@ -401,6 +476,11 @@ fun ChoiceBlade(
     Box(
         modifier = modifier
             .fillMaxWidth()
+            // v0.2.3: pinned to the exact device height — 8dp
+            // padding + one 16sp line = 32dp compact, 12dp +
+            // one 18sp line = 42dp full-size. Same pinning
+            // reason as BladeButton (see ArcadiaUI.kt).
+            .height(if (compact) 32.dp else 42.dp)
             .clip(ArcadiaBladeShape)
             .background(if (selected) ArcadiaTokens.SegaBlue else ArcadiaTokens.InkNavy)
             .clickable { onClick() }

@@ -148,7 +148,7 @@ class ArcadiaUiTest {
         // "SETTINGS" appears twice: the page heading and the rail.
         composeRule.onAllNodesWithText("SETTINGS").assertCountEquals(2)
         composeRule.onAllNodesWithText("ABOUT").assertCountEquals(1)
-        composeRule.onAllNodesWithText("ARCADIA 0.2.2").assertCountEquals(1)
+        composeRule.onAllNodesWithText("ARCADIA 0.2.3").assertCountEquals(1)
         composeRule.onAllNodesWithText("BIOS — SEGA CD").assertCountEquals(1)
         composeRule.onAllNodesWithText("AUDIO").assertCountEquals(1)
         composeRule.onAllNodesWithText("DIAGNOSTICS").assertCountEquals(1)

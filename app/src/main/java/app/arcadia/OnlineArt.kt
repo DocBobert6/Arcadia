@@ -285,7 +285,7 @@ object OnlineArt {
             val conn = (URL(url).openConnection() as HttpURLConnection).apply {
                 connectTimeout = 8000
                 readTimeout = 15000
-                setRequestProperty("User-Agent", "Arcadia/0.2.2 (Android)")
+                setRequestProperty("User-Agent", "Arcadia/0.2.3 (Android)")
                 instanceFollowRedirects = true
             }
             try {

@@ -12,6 +12,7 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -179,6 +180,7 @@ fun ArcadiaHeadline(
     color: Color,
     fontSizeSp: Int,
     modifier: Modifier = Modifier,
+    maxLines: Int = Int.MAX_VALUE,
 ) {
     AText(
         text = text.uppercase(),
@@ -189,6 +191,7 @@ fun ArcadiaHeadline(
         fontSizeSp = fontSizeSp,
         lineHeightSp = (fontSizeSp * 0.95).toInt(),
         modifier = modifier,
+        maxLines = maxLines,
     )
 }
 
@@ -301,6 +304,19 @@ fun BladeButton(
     primary: Boolean = true,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    // v0.2.3 compact form: 8dp vertical padding + 18sp label
+    // (~34dp tall vs ~44dp) for blades that must share a
+    // landscape screen with a lot of other content — onboarding
+    // actions, the pause menu. Full-size everywhere else.
+    //
+    // The height is pinned, not derived from the text: the
+    // label is a single line at a fixed size (20sp / 18sp),
+    // so the button is exactly 44dp / 34dp on the device.
+    // Pinning also keeps the height honest in Robolectric,
+    // whose text stack lays every line out at a fixed 35px
+    // regardless of size (see LayoutFitTest) — an unpinned
+    // button would measure 59dp there and 44dp on the phone.
+    compact: Boolean = false,
 ) {
     val bg = when {
         !enabled -> ArcadiaTokens.Slate
@@ -309,10 +325,14 @@ fun BladeButton(
     }
     Box(
         modifier = modifier
+            .height(if (compact) 34.dp else 44.dp)
             .clip(ArcadiaBladeShape)
             .background(bg)
             .clickable(enabled = enabled) { onClick() }
-            .padding(horizontal = 22.dp, vertical = 12.dp),
+            .padding(
+                horizontal = 22.dp,
+                vertical = if (compact) 8.dp else 12.dp,
+            ),
         contentAlignment = Alignment.Center,
     ) {
         AText(
@@ -321,14 +341,19 @@ fun BladeButton(
             fontFamily = ArcadiaFonts.headline,
             fontWeight = FontWeight.Bold,
             fontStyle = FontStyle.Italic,
-            fontSizeSp = 20,
+            fontSizeSp = if (compact) 18 else 20,
             textAlign = TextAlign.Center,
         )
     }
 }
 
 /** A text blade: an italic condensed label on a navy blade, used
- *  for secondary actions (no icon-card tiles). */
+ *  for secondary actions (no icon-card tiles). Single-line 17sp
+ *  label, 10dp vertical padding: exactly 37dp tall on the
+ *  device, and pinned here for the same reason as BladeButton
+ *  (see above — Robolectric's fixed 35px text lines would
+ *  otherwise make it measure 55dp in the test and 37dp on the
+ *  phone). */
 @Composable
 fun TextBlade(
     text: String,
@@ -338,6 +363,7 @@ fun TextBlade(
 ) {
     Box(
         modifier = modifier
+            .height(37.dp)
             .clip(ArcadiaBladeShapeMirrored)
             .background(if (enabled) ArcadiaTokens.InkNavy else ArcadiaTokens.Slate)
             .clickable(enabled = enabled) { onClick() }
@@ -501,16 +527,31 @@ fun CheckerStrip(modifier: Modifier = Modifier) {
 
 /** A full-width striped row: blue edge stripe + content, used by
  *  Settings and by the game page spec strip. Dark-aware: the
- *  panel is lifted dark blue in OLED dark mode, white in light. */
+ *  panel is lifted dark blue in OLED dark mode, white in light.
+ *
+ *  v0.2.3 — the stripe Box is fillMaxHeight, and a Row measures
+ *  a fillMaxHeight child against the Row's own max-height
+ *  constraint, which inside a fillMaxSize Column is the whole
+ *  remaining screen height. Without an intrinsic height the
+ *  Row ballooned to fill that constraint: on the Display &
+ *  theme step the integer-scaling panel grew to a huge
+ *  mostly-empty slab running off the bottom and pushed the CRT
+ *  note and Continue off-screen entirely (Robert's 2026-11-30
+ *  screenshots). height(IntrinsicSize.Min) pins the Row to its
+ *  content height, so the stripe fills exactly the panel.
+ *  [compact] tightens the inner padding for the onboarding
+ *  form (10dp vs 14dp). */
 @Composable
 fun StripedRow(
     modifier: Modifier = Modifier,
+    compact: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val dark = AppSettings.isDark(LocalContext.current)
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .height(IntrinsicSize.Min)
             .background(if (dark) ArcadiaTokens.DarkPanel2 else ArcadiaTokens.BoxWhite),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -520,7 +561,11 @@ fun StripedRow(
                 .fillMaxHeight()
                 .background(ArcadiaTokens.SegaBlue),
         )
-        Box(modifier = Modifier.weight(1f).padding(14.dp)) { content() }
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .padding(if (compact) 10.dp else 14.dp),
+        ) { content() }
     }
 }
 
@@ -626,7 +671,7 @@ fun SystemBlade(
                     if (selected) ArcadiaTokens.SegaBlue else ArcadiaTokens.InkNavy,
                 )
                 .clickable { onClick() }
-                .padding(horizontal = 18.dp, vertical = 10.dp),
+                .padding(horizontal = 18.dp, vertical = 8.dp),
             contentAlignment = Alignment.Center,
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -636,7 +681,7 @@ fun SystemBlade(
                     fontFamily = ArcadiaFonts.headline,
                     fontWeight = FontWeight.Bold,
                     fontStyle = FontStyle.Italic,
-                    fontSizeSp = 19,
+                    fontSizeSp = 18,
                     textAlign = TextAlign.Center,
                 )
                 AText(
@@ -664,9 +709,20 @@ fun SystemBlade(
  * A cartridge tile: portrait box on a dark shelf, thick top label
  * stripe, grip ridges under the title, system name as a spine
  * label. Phase 2: [art] is the matched cover (real portrait box
- * art, cropped to the tile) when one exists; otherwise the
- * generated title cover in the system shelf style — never a blank
- * box, never another game's art.
+ * art) when one exists; otherwise the generated title cover in
+ * the system shelf style — never a blank box, never another
+ * game's art.
+ *
+ * v0.2.3 — two fixes from Robert's 2026-11-30 verdict:
+ * (1) NO format label on the tile: the old "ZIP" badge is gone
+ * entirely, and nothing on the tile names the file format.
+ * (2) The art displays FULLY, with no cropping: the old
+ * 210dp Crop box cut the cover off at the bottom of the shelf
+ * (the whole tile was ~295dp tall in a ~190dp shelf strip).
+ * The art box is now a fixed 124dp Fit box — a portrait cover
+ * letterboxes on the InkNavy face instead of cropping — and
+ * the tile totals ~188dp, inside the ~209dp shelf budget
+ * (LayoutFitTest measures it at the device viewport).
  */
 @Composable
 fun CartTile(
@@ -675,7 +731,6 @@ fun CartTile(
     modifier: Modifier = Modifier,
     art: Bitmap? = null,
 ) {
-    val isZipped = game.zipUri != null
     Column(
         modifier = modifier
             .width(168.dp)
@@ -684,9 +739,15 @@ fun CartTile(
             .clickable { onLaunch(game) },
     ) {
         // Top label stripe: system colour band + spine label.
+        // Pinned to 23dp (5dp padding + a single 13sp line):
+        // the system label is one line on the device (measured
+        // 101dp of 148dp available in Barlow Condensed), and
+        // the pin keeps the tile's height a function of its
+        // structure, not of the test environment's 35px lines.
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .height(23.dp)
                 .background(ArcadiaTokens.SegaBlue)
                 .padding(horizontal = 10.dp, vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -700,27 +761,18 @@ fun CartTile(
                 fontSizeSp = 13,
                 modifier = Modifier.weight(1f),
             )
-            if (isZipped) {
-                AText(
-                    text = "ZIP",
-                    color = ArcadiaTokens.BoxWhite,
-                    fontFamily = ArcadiaFonts.body,
-                    fontWeight = FontWeight.Bold,
-                    fontStyle = FontStyle.Normal,
-                    fontSizeSp = 10,
-                )
-            }
         }
-        // Cover: matched box art in its real portrait ratio when
-        // one exists, else the generated title cover.
+        // Cover: matched box art fitted fully inside the tile
+        // (letterboxed when its ratio differs from the box —
+        // never cropped), else the generated title cover.
         if (art != null) {
             Image(
                 bitmap = art.asImageBitmap(),
                 contentDescription = "${game.title} box art",
-                contentScale = ContentScale.Crop,
+                contentScale = ContentScale.Fit,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(210.dp)
+                    .height(124.dp)
                     .background(ArcadiaTokens.InkNavy),
             )
         } else {
@@ -729,7 +781,7 @@ fun CartTile(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(128.dp)
+                    .height(124.dp)
                     .background(ArcadiaTokens.InkNavy)
                     .padding(10.dp),
                 contentAlignment = Alignment.Center,
@@ -747,8 +799,8 @@ fun CartTile(
             }
         }
         // Grip ridges under the title.
-        Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp)) {
-            repeat(3) {
+        Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp)) {
+            repeat(2) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -758,10 +810,15 @@ fun CartTile(
                 Spacer(Modifier.height(3.dp))
             }
         }
-        // Title blade at the foot of the cart.
+        // Title blade at the foot of the cart. Pinned to 26dp
+        // (6dp padding + a single 14sp line, maxLines = 1):
+        // the title is one line on the device (measured 112dp
+        // of 148dp in Barlow Condensed). Same pinning reason
+        // as the stripe above.
         Box(
             modifier = Modifier
                 .fillMaxWidth()
+                .height(26.dp)
                 .background(ArcadiaTokens.DeepBlue)
                 .padding(horizontal = 10.dp, vertical = 6.dp),
         ) {

@@ -127,7 +127,10 @@ fun LibraryScreen(
                 // v0.1.2 diagnosis: edge-to-edge (targetSdk 36) with
                 // no insets slid the header under the status bar.
                 .statusBarsPadding()
-                .padding(16.dp),
+                // v0.2.3: 12dp, not 16 — the shelf strip needs
+                // every dp: the tiles were cut off at the bottom
+                // because the chrome above them ate the budget.
+                .padding(12.dp),
         ) {
             // Header: wordmark + folder blade.
             Row(
@@ -147,7 +150,7 @@ fun LibraryScreen(
                     )
                 }
             }
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(8.dp))
             // System-blade rail: all five systems, SG-1000 -> Sega CD.
             // A plain Row (not LazyRow): exactly five fixed blades,
             // so all of them are always composed — including the
@@ -165,9 +168,9 @@ fun LibraryScreen(
                     )
                 }
             }
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(8.dp))
             CheckerStrip()
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(8.dp))
             if (searchOpen) {
                 SearchRow(query = query, onQuery = { query = it })
                 Spacer(Modifier.height(10.dp))
