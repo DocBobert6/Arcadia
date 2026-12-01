@@ -37,6 +37,38 @@ no centred dialogs anywhere.
   180 ms; reduced motion (animator scale off) becomes an instant
   cut.
 
+## Fixed — folded in from the v0.1.2 device diagnosis
+
+Robert's v0.1.2 device findings, all pinned from his video +
+bug report, fixed in this build instead of a separate v0.1.3
+(his word, 2026-11-30 19:37 EST):
+
+- **Black game picture.** GameScreen created one GameView for
+  the session while AndroidView displayed a different one, so
+  frames went to a detached view and the shown view painted
+  black forever. One GameView is now created exactly once and
+  shared by the session and AndroidView.
+- **Settings / Library text under the status bar.** No
+  WindowInsets anywhere (targetSdk 36 enforces edge-to-edge).
+  Status-bar padding is now on the Library, Game page,
+  Settings and pause blade, and on the left blade rail.
+- **Crash on quit.** stop() joined the render thread with a
+  500 ms timeout, timed out on the wedged retro_run(), then
+  dlclosed the core while the thread was still inside it
+  (SIGSEGV 13 ms later). The join is now 2 s, and on timeout
+  Arcadia leaks the core rather than crashing — no
+  persist/unload/deinit while the render thread is alive.
+  nativeDeinit() also nulls all twenty stale core function
+  pointers, not just g_core (same for the symbol-load failure
+  path in the bridge).
+- **Wedge / audio instrumentation.** Only ~0.5 s of audio
+  reached the mixer, then the core wedges inside retro_run()
+  ~30 frames in (suspect, not pinned) — audio needs no separate
+  fix, it follows the wedge. The session now logs each
+  retro_run() return with frame count + wall time, slow frames,
+  and the staged ROM's size + SHA-256 at load (logcat tag
+  `ArcadiaSession`), so the wedge can be pinned on device.
+
 ## Unchanged behaviour
 
 - Library scan: recursive to depth 16 from one main folder,

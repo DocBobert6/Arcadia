@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -113,7 +114,15 @@ fun LibraryScreen(
                 }
             },
         )
-        Column(modifier = Modifier.weight(1f).fillMaxHeight().padding(16.dp)) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxHeight()
+                // v0.1.2 diagnosis: edge-to-edge (targetSdk 36) with
+                // no insets slid the header under the status bar.
+                .statusBarsPadding()
+                .padding(16.dp),
+        ) {
             // Header: wordmark + folder blade.
             Row(
                 modifier = Modifier.fillMaxWidth(),

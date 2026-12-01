@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -70,6 +71,9 @@ fun SettingsScreen(onBack: () -> Unit, onSearch: () -> Unit) {
             modifier = Modifier
                 .weight(1f)
                 .fillMaxHeight()
+                // v0.1.2 diagnosis: edge-to-edge (targetSdk 36) with
+                // no insets slid the heading under the status bar.
+                .statusBarsPadding()
                 .verticalScroll(rememberScrollState())
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),

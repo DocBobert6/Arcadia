@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
@@ -437,6 +438,9 @@ fun LeftBladeRail(
             .width(92.dp)
             .clip(ArcadiaBladeShapeMirrored)
             .background(ArcadiaTokens.DeepBlue)
+            // v0.1.2 diagnosis: targetSdk 36 enforces edge-to-edge,
+            // so the rail's top must clear the status bar.
+            .statusBarsPadding()
             .padding(top = 18.dp, bottom = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {

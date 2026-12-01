@@ -79,6 +79,34 @@ retro_unserialize_fn p_unserialize = nullptr;
 retro_get_memory_data_fn p_get_memory_data = nullptr;
 retro_get_memory_size_fn p_get_memory_size = nullptr;
 
+/* v0.1.2 diagnosis: after dlclose, every one of these pointers
+ * dangles at the old core's addresses — the old nativeDeinit
+ * only nulled g_core, so any later call through a p_* pointer
+ * (or a re-init that short-circuits on one of them) would jump
+ * into unmapped code. Clear them on every path that dlcloses. */
+static void clear_core_pointers() {
+    p_set_environment = nullptr;
+    p_set_video_refresh = nullptr;
+    p_set_audio_sample = nullptr;
+    p_set_audio_sample_batch = nullptr;
+    p_set_input_poll = nullptr;
+    p_set_input_state = nullptr;
+    p_api_version = nullptr;
+    p_get_system_info = nullptr;
+    p_get_system_av_info = nullptr;
+    p_init = nullptr;
+    p_deinit = nullptr;
+    p_load_game = nullptr;
+    p_unload_game = nullptr;
+    p_run = nullptr;
+    p_reset = nullptr;
+    p_serialize_size = nullptr;
+    p_serialize = nullptr;
+    p_unserialize = nullptr;
+    p_get_memory_data = nullptr;
+    p_get_memory_size = nullptr;
+}
+
 std::string g_system_dir;
 std::string g_last_error;
 unsigned g_pixel_format = RETRO_PIXEL_FORMAT_XRGB8888;
@@ -348,6 +376,7 @@ Java_app_arcadia_Bridge_nativeInit(JNIEnv *env, jobject /* thiz */, jstring syst
     if (!ok) {
         dlclose(g_core);
         g_core = nullptr;
+        clear_core_pointers();
         return JNI_FALSE;
     }
     p_set_environment(env_callback);
@@ -531,6 +560,7 @@ Java_app_arcadia_Bridge_nativeDeinit(JNIEnv *, jobject /* thiz */) {
     p_deinit();
     dlclose(g_core);
     g_core = nullptr;
+    clear_core_pointers();
     g_var_defaults.clear();
     g_var_overrides.clear();
     g_frame_new = false;

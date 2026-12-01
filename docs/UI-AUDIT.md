@@ -135,9 +135,13 @@ screenshot verdict.
   no network, no scraping.
 - **No BlastEm toggle** — Phase 3. Core choice is unchanged.
 - **No new systems** — Saturn, Dreamcast, 32X stay out.
-- **No behaviour change** — scan, launch, saves, BIOS store,
-  overlays and pause actions are byte-for-byte the v0.1.2 logic,
-  restyled only.
+- **No behaviour change — except the four v0.1.2 diagnosis
+  fixes folded in by Robert's word (2026-11-30 19:37):** scan,
+  launch, saves, BIOS store, overlays and pause actions are the
+  v0.1.2 logic, restyled only — plus the single shared GameView,
+  status-bar insets, the quit-crash dlclose fix, and the wedge
+  instrumentation. See `docs/V012-FIXES.md` for the four fixes
+  in full.
 - **Search is shelf filtering only** — the rail's Search opens a
   title filter on the library shelf. It is navigation chrome the
   plan mandates (rail holds Library / Search / Settings), not a

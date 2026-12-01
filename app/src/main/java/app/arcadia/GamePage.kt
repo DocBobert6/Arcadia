@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -83,6 +84,9 @@ fun GamePage(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxHeight()
+                // v0.1.2 diagnosis: edge-to-edge (targetSdk 36) with
+                // no insets slid content under the status bar.
+                .statusBarsPadding()
                 .padding(20.dp),
             verticalArrangement = Arrangement.SpaceBetween,
         ) {

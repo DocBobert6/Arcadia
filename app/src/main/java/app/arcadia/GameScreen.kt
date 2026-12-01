@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -52,19 +53,24 @@ import androidx.compose.ui.viewinterop.AndroidView
 fun GameScreen(entry: GameEntry, folderUri: Uri?, onQuit: () -> Unit) {
     val context = LocalContext.current
     var session by remember { mutableStateOf<GameSession?>(null) }
-    var gameView by remember { mutableStateOf<GameView?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var paused by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("") }
 
+    // ONE shared GameView, created exactly once (v0.1.2 diagnosis):
+    // the old code created view B in the effect for the session
+    // while AndroidView's factory created a different view A when
+    // gameView was still null — frames went to detached B and the
+    // displayed A painted black forever. The same instance goes to
+    // both the session and AndroidView; there is no second view.
+    val gameView = remember { GameView(context) }
+
     DisposableEffect(entry) {
-        val view = GameView(context)
-        gameView = view
         val staged = GameStaging.stage(context, entry, folderUri)
         if (staged == null) {
             error = "Could not stage ${entry.fileName} for launch."
         } else {
-            val s = GameSession(context, entry, staged, view) { msg -> error = msg }
+            val s = GameSession(context, entry, staged, gameView) { msg -> error = msg }
             session = s
             if (!s.start()) session = null
         }
@@ -85,7 +91,10 @@ fun GameScreen(entry: GameEntry, folderUri: Uri?, onQuit: () -> Unit) {
 
     Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
         AndroidView(
-            factory = { gameView ?: GameView(it) },
+            // The same remembered instance as the session's — never
+            // a second GameView (see the note above).
+            factory = { gameView },
+            update = { /* same instance every frame; nothing to update */ },
             modifier = Modifier.fillMaxSize(),
         )
         if (error != null) {
@@ -261,6 +270,9 @@ fun PauseBlade(
                 .width(340.dp)
                 .clip(ArcadiaBladeShapeMirrored)
                 .background(ArcadiaTokens.DeepBlue)
+                // v0.1.2 diagnosis: the full-height blade's top
+                // must clear the status bar under edge-to-edge.
+                .statusBarsPadding()
                 .padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {

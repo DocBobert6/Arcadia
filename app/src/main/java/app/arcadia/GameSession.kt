@@ -4,7 +4,10 @@ import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
+import android.os.SystemClock
+import android.util.Log
 import java.io.File
+import java.security.MessageDigest
 
 /**
  * One game session: owns the native core lifetime, the render loop
@@ -36,6 +39,19 @@ class GameSession(
     private var fpsMilli = 60000
     private var sampleRate = 44100
 
+    /** Frames whose retro_run() returned. Read by stop() after the
+     *  render thread has been joined; written only by that thread. */
+    @Volatile
+    private var frameCount = 0
+
+    companion object {
+        private const val TAG = "ArcadiaSession"
+        /** Generous render-thread join budget on quit: a frame is
+         *  ~16 ms, so 2 s is far past any legitimate frame. */
+        private const val RENDER_JOIN_TIMEOUT_MS = 2000L
+        private const val SLOW_FRAME_MS = 100.0
+    }
+
     private fun savesRoot(): File = File(context.filesDir, "saves")
 
     fun start(): Boolean {
@@ -50,6 +66,15 @@ class GameSession(
             return false
         }
         for ((key, value) in CoreOptions.DEFAULTS) Bridge.nativeSetOption(key, value)
+        // Wedge instrumentation (v0.1.2 diagnosis): the staged
+        // ROM's size + SHA-256 at load, so a wedge can be tied to
+        // the exact file the core was running.
+        Log.i(
+            TAG,
+            "load ${entry.title} [${entry.system}] " +
+                "staged=${stagedFile.absolutePath} " +
+                "size=${stagedFile.length()} sha256=${sha256Hex(stagedFile)}",
+        )
         if (!Bridge.nativeLoadGame(stagedFile.absolutePath)) {
             onError("Could not load ${entry.fileName}: ${Bridge.nativeLastError()}")
             Bridge.nativeDeinit()
@@ -74,14 +99,37 @@ class GameSession(
             if (!paused) {
                 Bridge.nativeSetInput(inputMask)
                 Bridge.nativeRunFrame()
+                // Wedge instrumentation (v0.1.2 diagnosis): one
+                // line per retro_run() return — frame count, wall
+                // time, and whether the video callback delivered a
+                // new frame. A wedge shows up as the log simply
+                // stopping at the frame where retro_run never
+                // returned. The ~0.5 s of audio then silence is the
+                // same wedge, not an audio bug — no separate audio
+                // fix is needed.
+                frameCount++
                 val packed = Bridge.nativeGetFrame(pixels)
                 if (packed != 0) {
                     val w = packed ushr 16
                     val h = packed and 0xFFFF
                     view.setFrame(pixels, w, h)
+                    Log.d(
+                        TAG,
+                        "frame=$frameCount retro_run returned " +
+                            "t=${SystemClock.elapsedRealtime()} new-frame ${w}x$h",
+                    )
+                } else {
+                    Log.d(
+                        TAG,
+                        "frame=$frameCount retro_run returned " +
+                            "t=${SystemClock.elapsedRealtime()} no-new-frame",
+                    )
                 }
             }
             val elapsedMs = (System.nanoTime() - t0) / 1_000_000.0
+            if (elapsedMs > SLOW_FRAME_MS) {
+                Log.w(TAG, "frame=$frameCount slow: ${"%.1f".format(elapsedMs)}ms")
+            }
             val sleepMs = (frameMs - elapsedMs).toLong()
             if (sleepMs > 0) {
                 try {
@@ -91,6 +139,7 @@ class GameSession(
                 }
             }
         }
+        Log.i(TAG, "render loop exited after $frameCount frames")
     }
 
     private fun startAudio() {
@@ -193,18 +242,58 @@ class GameSession(
     fun hasState(): Boolean = SaveStore.exists(savesRoot(), entry.id, SaveStore.STATE_FILE)
 
     fun stop() {
+        Log.i(TAG, "stop ${entry.title}: shutting down")
         running = false
-        try { renderThread?.join(500) } catch (_: Exception) { }
+        // v0.1.2 diagnosis: stop() joined the render thread with
+        // a 500 ms timeout, timed out because retro_run() was
+        // wedged, then nativeDeinit() dlclosed the core while the
+        // render thread was still executing inside it — SIGSEGV
+        // 13 ms later, both sessions. The join is now generous,
+        // and on timeout Arcadia LEAKS the core rather than
+        // crashing: persist/unload/deinit are skipped entirely
+        // while the render thread is alive. (Joining with no
+        // timeout at all was considered and rejected: the wedge is
+        // unpinned, and a permanently wedged core would hang the
+        // UI thread forever on quit instead of crashing. Once the
+        // wedge is pinned and fixed, this timeout never fires.)
+        try { renderThread?.join(RENDER_JOIN_TIMEOUT_MS) } catch (_: Exception) { }
+        val renderAlive = renderThread?.isAlive == true
         try { audioThread?.join(500) } catch (_: Exception) { }
         try { audioTrack?.stop() } catch (_: Exception) { }
         try { audioTrack?.release() } catch (_: Exception) { }
         audioTrack = null
+        if (renderAlive) {
+            Log.e(
+                TAG,
+                "stop ${entry.title}: render thread still alive after " +
+                    "${RENDER_JOIN_TIMEOUT_MS}ms (retro_run wedged?) — " +
+                    "LEAKING the core instead of dlclosing it; " +
+                    "no persist/unload/deinit",
+            )
+            return
+        }
         try {
             persistMemory()
             Bridge.nativeUnloadGame()
             Bridge.nativeDeinit()
         } catch (_: Throwable) {
             /* ignore on shutdown */
+        }
+        Log.i(TAG, "stop ${entry.title}: core deinitialised after $frameCount frames")
+    }
+
+    /** SHA-256 of a staged ROM file, for the wedge log. */
+    private fun sha256Hex(file: File): String {
+        return try {
+            val digest = MessageDigest.getInstance("SHA-256")
+            file.inputStream().use { input ->
+                val buf = ByteArray(64 * 1024)
+                var n: Int
+                while (input.read(buf).also { n = it } >= 0) digest.update(buf, 0, n)
+            }
+            digest.digest().joinToString("") { "%02x".format(it) }
+        } catch (_: Exception) {
+            "unavailable"
         }
     }
 }
