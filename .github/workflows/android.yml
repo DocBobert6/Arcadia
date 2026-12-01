@@ -164,6 +164,21 @@ jobs:
           echo "bridge absolute-path core dlopen: OK"
           echo "bridge=$BRIDGE size=$(stat -c%s "$BRIDGE") sha256=$(sha256sum "$BRIDGE" | cut -d' ' -f1)" >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Test core-option default parsing (host)
+        run: |
+          set -euo pipefail
+          # v0.1.8: the bridge parses libretro v1 option specs
+          # ("Desc; default|...") for their DEFAULT value. The
+          # v0.1.7 parser took the text before ';' (the description)
+          # and fed the core nonsense defaults — force_dtack=0 (the
+          # 68K halts on a locked access), fm/psg preamp=0 (total
+          # silence) and overclock=0 (divide-by-zero wedge at frame
+          # 100). Pure C++, so the host compiler can run it; the
+          # test fails against the old parsing (see the test's
+          # header) and passes against the fixed one.
+          g++ -std=c++17 -Wall -Wextra -I bridge/jni bridge/jni/tests/var_parse_test.cpp -o /tmp/var_parse_test
+          /tmp/var_parse_test
+
       - name: Stage native libraries into the APK
         run: |
           set -euo pipefail
@@ -282,8 +297,8 @@ jobs:
           AAPT=$(ls "$ANDROID_HOME/build-tools/"*/aapt2 | sort -V | tail -1)
           BADGING=$("$AAPT" dump badging "$APK" | head -1)
           echo "$BADGING"
-          echo "$BADGING" | grep -q "name='app.arcadia' versionCode='6' versionName='0.1.7'" || {
-            echo "APK is not app.arcadia 0.1.7/code 6: $BADGING"
+          echo "$BADGING" | grep -q "name='app.arcadia' versionCode='7' versionName='0.1.8'" || {
+            echo "APK is not app.arcadia 0.1.8/code 7: $BADGING"
             exit 1
           }
 
@@ -355,7 +370,7 @@ jobs:
             echo ""
             echo "- Tag $TAG, commit $GITHUB_SHA; workflow run $GITHUB_RUN_ID."
             echo "- Debug-signed APK (CI debug key): $APK, $SIZE bytes, SHA-256: \`$SHA256\`."
-            echo "- Verified by the build job: dex register guard, manifest-to-dex resolution, landscape lock, package app.arcadia 0.1.7 / code 6, core-load gates (extractNativeLibs=true, core in APK under a lib-prefixed name, absolute-path dlopen in bridge, no unprefixed .so under lib/)."
+            echo "- Verified by the build job: dex register guard, manifest-to-dex resolution, landscape lock, package app.arcadia 0.1.8 / code 7, core-load gates (extractNativeLibs=true, core in APK under a lib-prefixed name, absolute-path dlopen in bridge, no unprefixed .so under lib/)."
           } > release-notes-final.md
           if gh release view "$TAG" >/dev/null 2>&1; then
             echo "release $TAG already exists — refreshing its notes and uploading the asset"

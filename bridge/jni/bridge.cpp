@@ -28,6 +28,7 @@
 #include <vector>
 
 #include "libretro_min.h"
+#include "var_parse.h"
 
 #define LOG_TAG "ArcadiaBridge"
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, LOG_TAG, __VA_ARGS__)
@@ -159,15 +160,23 @@ bool env_callback(unsigned cmd, void *data) {
         case RETRO_ENVIRONMENT_SET_VARIABLES: {
             const retro_variable *vars = (const retro_variable *)data;
             for (int i = 0; vars[i].key != nullptr; i++) {
-                // value is "default; opt1|opt2|..." — first option wins.
-                std::string spec = vars[i].value ? vars[i].value : "";
-                size_t semi = spec.find(';');
-                std::string def = (semi == std::string::npos) ? spec : spec.substr(0, semi);
-                // trim spaces
-                size_t a = def.find_first_not_of(" \t");
-                size_t b = def.find_last_not_of(" \t");
-                if (a != std::string::npos) def = def.substr(a, b - a + 1);
-                g_var_defaults[vars[i].key] = def;
+                // v0.1.8 fix: a libretro v1 spec is
+                // "<description>; <default>|<alt>|..." — the default
+                // is the FIRST option AFTER the ';', never the text
+                // before it. v0.1.7 stored the description as the
+                // default ("System Lock-Ups", "CPU Speed", ...), so
+                // GET_VARIABLE answered ~38 options with nonsense
+                // and the core ran with force_dtack=0 (68K halts on
+                // a locked access), fm/psg preamp=0 (silence) and
+                // overclock=0 (divide-by-zero wedge at frame 100).
+                // See var_parse.h for the full evidence. An empty
+                // result means the spec carried no ';': store NO
+                // default, so GET_VARIABLE answers false and the
+                // core takes its NULL-safe branch (which IS the
+                // true default for every such option).
+                std::string def = var_default_from_spec(
+                    vars[i].value ? vars[i].value : "");
+                if (!def.empty()) g_var_defaults[vars[i].key] = def;
             }
             return true;
         }
