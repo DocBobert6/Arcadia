@@ -36,9 +36,28 @@ class GameViewTest {
         DiagnosticsCapture.reset()
     }
 
+    private fun entry() = GameEntry(
+        id = "1",
+        fileName = "Sonic The Hedgehog 2.md",
+        title = "Sonic The Hedgehog 2",
+        system = GameSystem.GENESIS,
+        sizeBytes = 1024 * 1024,
+        uri = "content://test/sonic.md",
+    )
+
+    private fun stagedFile(): java.io.File {
+        val f = java.io.File(context.cacheDir, "gameview-test-rom.md")
+        f.writeBytes(ByteArray(1024) { 0x41 })
+        return f
+    }
+
     @Test
     fun onDrawIncrementsCounterAndLogsFirstDrawSize() {
         DiagnosticsCapture.startCapture(context)
+        // Arming alone does not start capturing — beginSession
+        // does, and the first-draw line only lands in the
+        // capture while capturing.
+        DiagnosticsCapture.beginSession(entry(), stagedFile(), "deadbeef")
         val view = GameView(context)
         view.measure(
             android.view.View.MeasureSpec.makeMeasureSpec(1280, android.view.View.MeasureSpec.EXACTLY),
