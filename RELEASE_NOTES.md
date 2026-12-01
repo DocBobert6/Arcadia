@@ -1,127 +1,127 @@
-# Arcadia 0.3.0 — Phase 3: CRT presets, BlastEm, per-control haptics, overlay editor
+# Arcadia 0.3.1 — Overlay editor redesign: simulated game page, per-game layouts, authentic pads, outline-only
 
-v0.2.3 passed Robert's device check ("It passed"), closing the fit
-thread. Phase 3 is the four items authorised on his word: CRT
-presets per console, the BlastEm toggle, per-control haptics, and
-the overlay editor. All four are OFF / default-unchanged on a
-fresh install unless he turns them on — a new install still boots
-to sharp integer-scaled pixels with Genesis Plus GX and the same
-touch overlay as v0.2.3.
+v0.3.0 passed Robert's device check for Phase 3 except one thing: the
+overlay editor. His verdict (2026-12-01, two screenshots): the
+stepper/slider Settings page is rejected outright — the editor must
+open a page simulating the actual game page, with controls moved
+freely by dragging, and must be available per game from the pause
+menu, with button shapes accurate to each real console's controller.
+This release is that redesign, plus the style follow-up he added
+the same morning (2026-12-01 10:08): the buttons look like physical
+buttons with depth and a visible pressed state, drawn outline-only —
+no colour, just strokes.
 
 ## What is new
 
-- **CRT presets — one per console, OFF by default.**
-  Settings → Appearance → Display — CRT shader. Each console
-  offers Off and its own era preset only: SG-1000 / Master System
-  — Consumer TV ’86 (mid-80s set, slot / dot-trio shadow mask,
-  strong colour bleed, warm white point); Genesis — Trinitron ’91
-  (aperture grille, composite dither-blending, brightness-dependent
-  scanlines); Sega CD — Composite ’93 (the same TV as the Genesis,
-  plus a softer-chroma FMV sub-preset); Game Gear — LCD, not a CRT
-  (pixel grid, lower contrast, vertical banding, cooler backlight
-  tint). One AGSL shader, per-preset parameters: signal before
-  cosmetics (luma sharp, chroma blurred), mask at native scale, no
-  generic “retro” filter. Rendered on API 33+; anything older, or
-  any shader failure, falls back to sharp pixels silently — a
-  cosmetic layer never breaks play.
-- **BlastEm — Genesis-only accuracy core, behind a toggle.**
-  Settings → Cores → BlastEm, default Off. On, each Genesis game
-  offers a per-game core choice on its game page (Genesis Plus GX
-  / BlastEm — accuracy), remembered per game. Off, BlastEm hides
-  and every Genesis game uses Genesis Plus GX; a game set to
-  BlastEm falls back and picks its choice back up if the toggle
-  returns. Never Sega CD in v1 (partial CD/32X coverage, broken
-  audio — Genesis Plus GX stays the Sega CD engine). Keep-both vs
-  choose-one is Robert's call after his device test; this build
-  only adds the toggle. The core is the libretro buildbot nightly
-  2026-12-01 (arm64, 31,034,672 bytes, SHA-256 pinned in
-  core/CORE-PIN.md), loaded through the same lib-prefixed .so
-  path rules as Genesis Plus GX — CI verifies both cores' SHA,
-  ARM64 ELF, retro_* exports and absolute-path dlopen literals.
-- **Per-control haptics.** Settings → Controls → Haptics: master
-  toggle (still on by default), global strength 0–100 (default
-  Light 50), and a per-console override with its own strength per
-  console. Every control now feels different, per the corrected
-  plan (docs/HAPTICS-PLAN.md): D-pad light tick on direction
-  change only, softer than any button; Genesis A/B/C Snap clicks
-  (B strongest), X/Y/Z shorter Crisp clicks; SG-1000 soft tap,
-  Master System firm click, Game Gear quiet tap, each with
-  primary fire marginally stronger than secondary; Start light
-  click; SMS Pause longer and firmer with a faint thud tail
-  (Start is the SMS Pause in Genesis Plus GX); Mode a very light
-  tick only; Sega CD disc click + thud; save double tick, load
-  and menu single ticks; warnings the only vibrate. Release is
-  each control's own lighter tick (~0.30× its press), never
-  silent, never a second click. Silence only for D-pad hold,
-  scrolling, fast-forward and non-control events. Fatigue guard
-  30 ms; max 25 ms per effect except the disc pair. All values
-  are proposals — the device feel gate (per console AND per
-  control, at Light) is what passes them. Genesis and Sega CD
-  now use the 6-button pad (X / Y / Z + Mode in a second column).
-- **Overlay editor.** Settings → Controls → Overlay editor:
-  move, resize and change the opacity of the touch overlay, per
-  console, remembered separately. The sliders are clamped so no
-  position can push a button onto the game picture or off the
-  screen at the Pixel 10a geometry (proved in tests against the
-  integer-scaled reference image; with integer scaling off the
-  picture draws wider, so the extreme corners can touch its
-  edge there).
+- **Simulated game-page editor — free drag, no steppers.** Settings
+  → Controls → Overlay editor now opens a full-screen page that
+  simulates the actual game page: the game picture drawn where play
+  draws it, the overlay controls on top exactly as they appear in
+  play. Every control moves by dragging it on that page — the D-pad
+  drags as one cluster, each face button drags on its own. Resize
+  is direct manipulation too (pinch the canvas, or drag the square
+  handle on the selected control); opacity is the round handle on
+  the selected control, dragged up/down. The old stepper/slider
+  page is gone entirely. The page fits the screen with no scrolling
+  (64dp top bar, canvas, 44dp bottom bar — proved in LayoutFitTest
+  at the device viewport).
+- **Per-game layouts from the pause menu.** Pause → Edit overlay
+  for this game opens the same editor for that game only; the layout
+  it saves overrides the console default for that game alone.
+  Reset in per-game mode forgets the override (back to the console
+  default). Per-console defaults stay editable in Settings through
+  the same simulated-page editor (console switchable in the bottom
+  bar). A game's layout takes effect immediately on resume.
+- **Authentic controller shapes per console.** The overlay is no
+  longer one generic pad: Genesis 3-button (circular-dish cross
+  D-pad, three large round A/B/C on a rising crescent arc — A
+  lowest, C highest — small round Start top-centre), Genesis
+  6-button (same dish cross, X/Y/Z row directly above A/B/C on
+  the same arc, B and Y with a tactile dot, Start centre, Mode
+  small and round on the top edge), Master System (flat
+  rectangular pad, rounded-square D-pad plate with four printed
+  arrows — not a cross — 1/2 side by side, no Start on the pad:
+  Button 1 doubles as Start, Pause lives in the pause blade),
+  Game Gear (dish cross, 1/2 DIAGONAL — 1 lower-left, 2
+  upper-right — small Start above the cluster), SG-1000 SJ-150
+  joypad (round-disc D-pad, 1/2 side by side, no Start). Sega CD
+  uses the Genesis pads, as on the hardware. The shapes are driven
+  by one per-console definition (ControllerPad), so the pad a game
+  plays with and the pad the editor shows can never drift apart.
+- **Outline-only rendering with depth and a depressed state.**
+  No filled colours anywhere on the pad — the researched button
+  colours (red A/B/C, blue Start, etc.) are superseded and unused.
+  Every control is white strokes on the black game page: an outer
+  ring, a dimmer inner ring, a lit arc on one edge and a shaded arc
+  on the other, like a bevel. A touched button visibly sinks — the
+  outline draws inward, the bevel inverts, the inner edge thickens
+  — so a press reads as pushed in, not as a flat colour flash.
+  The same drawing is used in-game and in the editor.
+- **Theme fix.** The v0.3.0 editor rendered white/light while the
+  rest of the app was dark. The new editor is a simulation of the
+  game page, and the game page is black — so the editor is dark
+  OLED always (black canvas, dark chrome, white text), whatever the
+  light/dark setting says. App buttons keep ArcadiaUI / Velocity
+  Blue; the outline-only style applies to the overlay controls
+  only.
 
 ## Proof (new in this release)
 
-- **CoresTest** — BlastEm only ever wins for a Genesis game with
-  the toggle on and a stored BlastEm choice; Sega CD and every
-  other system never resolve to it; both core filenames are
-  lib-prefixed; the BlastEm pin matches the vendored .so.
-- **CrtPresetTest** — one preset per console; Trinitron is the
-  aperture grille and the consumer set the slot mask; Sega CD
-  shares the Genesis TV with softer chroma; the LCD has no
-  scanlines, lower contrast and a cool tint; the shader binds
-  the view's own rendering and honours every uniform.
-- **HapticsTest** — A/B/C distinct per button with B strongest,
-  X/Y/Z shorter and lighter than A/B/C, 1 stronger than 2 on
-  every 2-button console, D-pad softer than any button, Start /
-  Pause / Mode three different feels, save double tick vs load
-  and menu single ticks, disc click + thud, release at 0.30×,
-  warnings the only vibrate, the 25 ms guard for every control,
-  and the 30 ms fatigue guard.
-- **OverlayLayoutTest + OverlayGeometryTest** — the editor's
-  worst corners still clear the game picture and stay on screen;
-  the 6-button second column sits on the same rows and clears
-  the frame in integer and fractional fit.
-- **LayoutFitTest** — the game page with the BlastEm core-choice
-  row still fits with PLAY visible on arrival.
-- **CoreLoadTest** (instrumented, arm64 device only) now loads
-  both cores in sequence, each followed by a deinit.
+- **ControllerPadTest** — one definition per console: shapes,
+  labels, arrangements, model numbers (6-button is MK-1653), B/Y
+  tactile dots, X/Y/Z at 0.8×, no Start on the Master System /
+  SG-1000 pads, Sega CD uses the Genesis pads, D-pad direction
+  mask from touch position (cardinals, diagonals, centre dead
+  zone).
+- **OverlayGeometryTest + OverlayLayoutTest** — every control
+  clears the game picture and stays on screen, per console, in
+  integer and fractional fit; the Genesis arc rises from A to C
+  (C a quarter of the D-pad diameter above A); X/Y/Z sit directly
+  above A/B/C; Game Gear 1/2 are diagonal while Master System 1/2
+  share a row; the worst editor corners (largest scale, hardest
+  drags, every control dragged to its extreme too) still clear;
+  the editor's 303dp canvas holds the tallest pad.
+- **LayoutFitTest** — the editor fits (Save / Reset / Back /
+  simulated-picture label inside the 395dp budget, console blades
+  present) and the pause blade still fits with the new Edit
+  overlay entry (Quit visible and tappable).
 
 ## Unchanged behaviour
 
-Same Genesis Plus GX v1.7.4 core (same pin and SHA-256), same
-v0.2.1 audio (core low-pass, Nuked FM, Butterworth — all three
-toggles in Settings → Audio; the GPGX core options are not sent
-to BlastEm, the bridge-side Butterworth still applies to it),
-same zip/recursive scan, same online box-art fetch (covers
-folder → online → generated), same 5-step onboarding (the CRT
-note now points at Settings → Appearance), same DiagnosticsCapture,
-same Velocity Blue UI, same pause Resume/Back behaviour. No new
-permissions. No keystore change (still the CI debug key — a
-fresh install is needed over v0.2.3 only if the cert differs).
+Same Genesis Plus GX v1.7.4 core (same pin and SHA-256) and BlastEm
+nightly 2026-12-01 (same pin), same v0.2.1 audio (core low-pass,
+Nuked FM, Butterworth), same CRT presets per console (off by
+default), same per-control haptics, same zip/recursive scan, same
+online box-art fetch (covers folder → online → generated), same
+5-step onboarding, same DiagnosticsCapture, same Velocity Blue app
+UI, same pause Resume/Back behaviour. v0.3.0 stored overlay layouts
+(the six-field form) still parse; per-control drags are appended
+to them. No new permissions. No keystore change (still the CI debug
+key — a fresh install is needed over v0.3.0 only if the cert
+differs).
 
-## Not in this release
+## Not in this release / flagged approximations
 
+- Exact mm dimensions of any pad and official hex/Pantone colours
+  were not found — the spec's sizes are relative (D-pad diameter
+  = 1.0) and its hex values approximate; the overlay maps them onto
+  its proved 56dp grid (main buttons at base, X/Y/Z at 0.8×,
+  Start/Mode small, Genesis face buttons at 0.8× because three
+  full-size buttons do not fit the 572px right pillar at the
+  largest scale). The Genesis arc rise (C a quarter of the D-pad
+  diameter above A) is an estimate — verify against a photo.
+- Master System button colour: black is drawn; one source says
+  red. SJ-150 button colours/labels are assumed from the
+  SG-1000 / Mark III standard, not text-verified. Game Gear
+  diagonal 1/2 is photo-inspected, not text-verified.
+- The SJ-200 tabletop joystick is not built (stick + side buttons
+  cannot be a flat touch overlay without inventing a layout).
+- The per-game 3-button / 6-button pad switch from the plan is
+  not built: Genesis / Sega CD still always use the 6-button pad
+  in play, as in v0.3.0; the 3-button definition exists in the
+  model and its arc is the 6-button pad's bottom row.
 - Sega CD disc-swap UI: the disc click + thud haptic is defined
   and tested, but no disc-swap control exists yet to trigger it.
-- Per-game CRT override (Display → This Game) and the advanced
-  CRT sliders (mask TVL, beam width, bloom, curvature,
-  convergence, white point) — the presets are the researched
-  defaults; sliders are for a later pass.
-- The keep-both vs choose-one BlastEm decision — Robert's call
-  after his device test. He leans accuracy: if BlastEm proves
-  more accurate on the Pixel 10a (loads, full speed, accurate),
-  it can become the Genesis engine. The toggle + per-game
-  architecture allows that flip on his word — the decision point
-  is the single Cores.effectiveCoreId function, and nothing else
-  hard-wires Genesis Plus GX as the only Genesis path.
-- On-device proof: the feel gate (haptics per control at Light),
-  the CRT dither / grille checks, and BlastEm speed on the
-  Pixel 10a are all Robert's device checks, not CI's.
+- On-device proof: the editor drag feel, the per-game override,
+  the pad shapes against hardware photos, and Sonic 2 still
+  playing are Robert's device checks, not CI's.

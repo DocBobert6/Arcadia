@@ -8,7 +8,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -36,7 +35,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.delay
@@ -44,24 +47,28 @@ import kotlinx.coroutines.delay
 /**
  * In-game screen, rebuilt in ArcadiaUI (Phase 1.5): the game view
  * fills the landscape frame, the touch overlay sits on the edges
- * (never over the centre) as blade-shaped buttons, and the device
- * back button opens the pause menu — a blue blade sliding in from
- * the left over the dimmed game, not a centred dialog.
+ * (never over the centre) as the console's authentic pad drawn
+ * outline-only (v0.3.1 — no fills, no colour, with a visible
+ * depressed state), and the device back button opens the pause
+ * menu — a blue blade sliding in from the left over the dimmed
+ * game, not a centred dialog.
  *
- * v0.2.2 overlay placement: the action buttons stand in a
- * vertical column in the right black pillar and the D-pad sits
- * bottom-left — no button overlaps the game picture (the audit
- * measured the old horizontal row's B button ~227 px onto the
- * picture). The rects are computed by [overlayButtonRects] in
- * GameView.kt and proved disjoint from the frame in a unit test.
+ * v0.3.1 overlay placement: the D-pad bottom-left and the action
+ * cluster bottom-right, in each console's own arrangement (the
+ * Genesis A/B/C arc, the 6-button two rows of three, the Game
+ * Gear diagonal 1/2). The rects are computed by
+ * [controllerButtonRects] in GameView.kt and proved disjoint
+ * from the frame in a unit test; the editor drags against the
+ * same rects, so play and the editor agree exactly. The pause
+ * menu opens the per-game overlay editor for this game.
  *
  * Phase 1 overlay: D-pad + the console's action buttons + Start.
  * Phase 3: the Genesis / Sega CD pad is the 6-button pad (X / Y /
- * Z + Mode in a second column), every control has its own haptic
- * (see Haptics.kt), and the overlay layout (move / resize /
- * opacity, per console) comes from the editor in Settings →
- * Controls. Launch, saves and input behaviour are unchanged
- * from v0.1.2.
+ * Z in a row above A / B / C, Mode on the top edge), every control
+ * has its own haptic (see Haptics.kt), and the overlay layout (free drag / resize /
+ * opacity, per console with a per-game override) comes from the
+ * editor in Settings → Controls or the pause menu. Launch, saves
+ * and input behaviour are unchanged from v0.1.2.
  */
 @Composable
 fun GameScreen(entry: GameEntry, folderUri: Uri?, onQuit: () -> Unit) {
@@ -70,6 +77,16 @@ fun GameScreen(entry: GameEntry, folderUri: Uri?, onQuit: () -> Unit) {
     var error by remember { mutableStateOf<String?>(null) }
     var paused by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("") }
+    // v0.3.1: the overlay editor, opened from the pause menu
+    // for THIS game. The game stays paused while it is open;
+    // the editor simulates the game page (black, like play).
+    var editingOverlay by remember { mutableStateOf(false) }
+    // The layout this game plays with: its per-game override
+    // when one exists, else its console's default. Refreshed
+    // when the editor saves, so play picks it up at once.
+    var overlayLayout by remember(entry.id) {
+        mutableStateOf(AppSettings.effectiveOverlayLayout(context, entry))
+    }
     // v0.1.6: the "capturing" indicator. Polled, not driven by
     // the session — the render loop must not do UI work per frame.
     var capturing by remember { mutableStateOf(DiagnosticsCapture.isCapturing) }
@@ -119,7 +136,7 @@ fun GameScreen(entry: GameEntry, folderUri: Uri?, onQuit: () -> Unit) {
         onDispose { session?.stop(); session = null }
     }
 
-    BackHandler(enabled = session != null && error == null) {
+    BackHandler(enabled = session != null && error == null && !editingOverlay) {
         val s = session ?: return@BackHandler
         if (paused) {
             paused = false
@@ -139,6 +156,12 @@ fun GameScreen(entry: GameEntry, folderUri: Uri?, onQuit: () -> Unit) {
             // the capture without Robert's word.
             DiagnosticsCapture.notePause()
         }
+    }
+
+    // v0.3.1: Back closes the overlay editor (added after the
+    // session handler, so it wins while the editor is open).
+    BackHandler(enabled = editingOverlay) {
+        editingOverlay = false
     }
 
     Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
@@ -171,6 +194,7 @@ fun GameScreen(entry: GameEntry, folderUri: Uri?, onQuit: () -> Unit) {
         } else if (session != null && !paused) {
             OverlayPad(
                 entry = entry,
+                layout = overlayLayout,
                 haptics = haptics,
                 onMask = { mask -> session?.inputMask = mask },
             )
@@ -204,6 +228,7 @@ fun GameScreen(entry: GameEntry, folderUri: Uri?, onQuit: () -> Unit) {
                 status = status,
                 onStatus = { status = it },
                 haptics = haptics,
+                onEditOverlay = { editingOverlay = true },
                 onResume = {
                     paused = false
                     session?.paused = false
@@ -216,35 +241,68 @@ fun GameScreen(entry: GameEntry, folderUri: Uri?, onQuit: () -> Unit) {
                 onQuit = onQuit,
             )
         }
+        if (editingOverlay) {
+            // v0.3.1: the per-game overlay editor, over the
+            // paused game. Saving stores the override for this
+            // game only; Reset forgets it (back to the console
+            // default); Back/Done just closes, keeping the game
+            // paused. The session is untouched — resume still
+            // comes from the pause blade.
+            OverlayEditorScreen(
+                initialSystem = entry.system,
+                game = entry,
+                loadLayout = { AppSettings.effectiveOverlayLayout(context, entry) },
+                saveLayout = { _, layout ->
+                    AppSettings.setGameOverlayLayout(context, entry.id, layout)
+                    overlayLayout = layout
+                },
+                resetLayout = {
+                    AppSettings.clearGameOverlayLayout(context, entry.id)
+                    overlayLayout = AppSettings.overlayLayout(context, entry.system)
+                },
+                onDone = { editingOverlay = false },
+            )
+        }
     }
 }
 
+/**
+ * The in-game touch overlay (v0.3.1): the console's authentic
+ * pad, outline-only (see ControllerPadView.kt), placed by the
+ * same pure geometry the editor uses ([editedOverlayRects]) —
+ * so the editor's simulated page and play agree exactly. The
+ * D-pad is one control (direction from touch position, with
+ * diagonals and a centre dead zone); each face button is its
+ * own round outline button. The layout is the game's effective
+ * layout (per-game override, else the console default).
+ *
+ * Master System / SG-1000 have no Start on the pad: Button 1
+ * doubles as Start (games begin on it) and Pause lives in the
+ * pause blade (Back button). Game Gear keeps its blue Start
+ * above the diagonal 1/2. Genesis / Sega CD use the 6-button
+ * pad (X/Y/Z + Mode), as in v0.3.0.
+ */
 @Composable
 private fun OverlayPad(
     entry: GameEntry,
+    layout: OverlayLayout,
     haptics: HapticsPlayer,
     onMask: (Int) -> Unit,
 ) {
-    val context = LocalContext.current
-    // Phase 3: the per-console overlay layout (move / resize /
-    // opacity) from the editor. The button size comes from the
-    // layout, so the Compose layout and the pure geometry in
-    // editedOverlayRects agree exactly; the offsets shift the
-    // D-pad and the action column(s) inside the black pillars.
-    val layout = remember(entry.system) { AppSettings.overlayLayout(context, entry.system) }
-    val buttonSize = layout.buttonSizeDp().dp
-    var up by remember { mutableStateOf(false) }
-    var down by remember { mutableStateOf(false) }
-    var left by remember { mutableStateOf(false) }
-    var right by remember { mutableStateOf(false) }
-    var b1 by remember { mutableStateOf(false) }
-    var b2 by remember { mutableStateOf(false) }
-    var b3 by remember { mutableStateOf(false) }
-    var x by remember { mutableStateOf(false) }
-    var y by remember { mutableStateOf(false) }
-    var z by remember { mutableStateOf(false) }
-    var mode by remember { mutableStateOf(false) }
-    var start by remember { mutableStateOf(false) }
+    val pad = remember(entry.system) { ControllerPad.forSystem(entry.system) }
+    val density = LocalDensity.current
+    var viewSize by remember { mutableStateOf(IntSize.Zero) }
+    var dpadMask by remember { mutableStateOf(0) }
+    var aBtn by remember { mutableStateOf(false) }
+    var bBtn by remember { mutableStateOf(false) }
+    var cBtn by remember { mutableStateOf(false) }
+    var xBtn by remember { mutableStateOf(false) }
+    var yBtn by remember { mutableStateOf(false) }
+    var zBtn by remember { mutableStateOf(false) }
+    var modeBtn by remember { mutableStateOf(false) }
+    var startBtn by remember { mutableStateOf(false) }
+    var oneBtn by remember { mutableStateOf(false) }
+    var twoBtn by remember { mutableStateOf(false) }
     // Phase 3 haptics: the D-pad fires on direction change only
     // — the last mask is remembered, and a change to a new
     // direction (diagonals count as one change, not two) fires
@@ -252,11 +310,51 @@ private fun OverlayPad(
     // release tick. Silence while held or sliding.
     var lastDpadMask by remember { mutableStateOf(0) }
 
-    val isGenesisPad = entry.system == GameSystem.GENESIS ||
-        entry.system == GameSystem.SEGA_CD
+    fun pressedFor(id: String): Boolean = when (id) {
+        "a" -> aBtn
+        "b" -> bBtn
+        "c" -> cBtn
+        "x" -> xBtn
+        "y" -> yBtn
+        "z" -> zBtn
+        "mode" -> modeBtn
+        "start" -> startBtn
+        "1" -> oneBtn
+        "2" -> twoBtn
+        else -> false
+    }
+
+    fun setPressed(id: String, value: Boolean) {
+        when (id) {
+            "a" -> aBtn = value
+            "b" -> bBtn = value
+            "c" -> cBtn = value
+            "x" -> xBtn = value
+            "y" -> yBtn = value
+            "z" -> zBtn = value
+            "mode" -> modeBtn = value
+            "start" -> startBtn = value
+            "1" -> oneBtn = value
+            "2" -> twoBtn = value
+        }
+    }
+
+    fun controlFor(id: String): HapticControl = when (id) {
+        "a" -> HapticControl.BUTTON_A
+        "b" -> HapticControl.BUTTON_B
+        "c" -> HapticControl.BUTTON_C
+        "x" -> HapticControl.BUTTON_X
+        "y" -> HapticControl.BUTTON_Y
+        "z" -> HapticControl.BUTTON_Z
+        "mode" -> HapticControl.MODE
+        "start" -> HapticControl.START
+        "1" -> HapticControl.BUTTON_1
+        "2" -> HapticControl.BUTTON_2
+        else -> HapticControl.BUTTON_1
+    }
 
     fun push() {
-        val dpad = InputMap.dpadMask(up, down, left, right)
+        val dpad = dpadMask
         if (dpad != lastDpadMask) {
             if (dpad == 0) {
                 haptics.play(entry.system, HapticControl.DPAD, false)
@@ -267,164 +365,70 @@ private fun OverlayPad(
         }
         val buttons = when (entry.system) {
             GameSystem.GENESIS, GameSystem.SEGA_CD ->
-                // b2 is the "A" button, b1 is "B", b3 is "C".
-                InputMap.genesisMask(b2, b1, b3, start) or
-                    InputMap.genesis6Extra(x, y, z, mode)
-            else -> InputMap.twoButtonMask(b1, b2, start)
+                InputMap.genesisMask(aBtn, bBtn, cBtn, startBtn) or
+                    InputMap.genesis6Extra(xBtn, yBtn, zBtn, modeBtn)
+            // Master System / Game Gear / SG-1000: buttons 1
+            // and 2 + Start where the pad has one (Game Gear).
+            // SMS / SG-1000 have no Start button — startBtn is
+            // always false there, and Button 1 starts games.
+            else -> InputMap.twoButtonMask(oneBtn, twoBtn, startBtn)
         }
         onMask(dpad or buttons)
     }
 
-    fun fire(control: HapticControl, pressed: Boolean) {
-        haptics.play(entry.system, control, pressed)
-    }
-
-    // Genesis overlay labels A/B/C (A is the leftmost here, B primary
-    // centre, C rightmost — the mapping to retropad ids is InputMap's
-    // job, not the labels'). 8-bit overlays label the buttons 1 / 2.
-    val (label1, label2, label3) = when (entry.system) {
-        GameSystem.GENESIS, GameSystem.SEGA_CD -> Triple("B", "A", "C")
-        else -> Triple("1", "2", "")
-    }
-    // The SMS Start blade is the console Pause button (Genesis
-    // Plus GX maps START to the SMS pause); it gets the Pause
-    // haptic — longer, firmer, with the faint thud tail — not
-    // the Start click. Every other system keeps Start.
-    val startControl = if (entry.system == GameSystem.MASTER_SYSTEM) {
-        HapticControl.PAUSE
-    } else {
-        HapticControl.START
-    }
-
-    Box(
-        modifier = Modifier.fillMaxSize().graphicsLayer { alpha = layout.opacity },
-    ) {
-        // D-pad, bottom-left, in the left black pillar.
-        // Gaps are 8 dp throughout, matching overlayButtonRects
-        // in GameView.kt — the unit test proves these exact rects
-        // clear of the game picture, so the layout and the proof
-        // must never drift apart.
-        Column(
-            modifier = Modifier.align(Alignment.BottomStart)
-                .padding(12.dp)
-                .offset(layout.dpadDxDp.dp, layout.dpadDyDp.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            PadButton("▲", buttonSize, pressed = up, onChange = { up = it; push() })
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                PadButton("◀", buttonSize, pressed = left, onChange = { left = it; push() })
-                PadButton("▶", buttonSize, pressed = right, onChange = { right = it; push() })
-            }
-            PadButton("▼", buttonSize, pressed = down, onChange = { down = it; push() })
-        }
-        // Action buttons, bottom-right, in a vertical column in
-        // the right black pillar — never over the picture. The
-        // old horizontal row put B ~227 px onto the picture's
-        // bottom-right corner (v0.2.0 audit); the column's x is
-        // the screen edge minus padding and one button width,
-        // always right of the frame's right edge.
-        // Phase 3: the Genesis / Sega CD pad is the 6-button pad
-        // — X / Y / Z + Mode in a second column on the same rows,
-        // left of the main column. The pillar is wide enough that
-        // the second column still clears the picture (proved in
-        // OverlayGeometryTest).
-        Row(
-            modifier = Modifier.align(Alignment.BottomEnd)
-                .padding(12.dp)
-                .offset(layout.actionDxDp.dp, layout.actionDyDp.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.Bottom,
-        ) {
-            if (isGenesisPad) {
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    PadButton("X", buttonSize, pressed = x, onChange = { x = it; push() }) { pressed ->
-                        fire(HapticControl.BUTTON_X, pressed)
-                    }
-                    PadButton("Y", buttonSize, pressed = y, onChange = { y = it; push() }) { pressed ->
-                        fire(HapticControl.BUTTON_Y, pressed)
-                    }
-                    PadButton("Z", buttonSize, pressed = z, onChange = { z = it; push() }) { pressed ->
-                        fire(HapticControl.BUTTON_Z, pressed)
-                    }
-                    PadButton("Mode", buttonSize, small = true, pressed = mode, onChange = { mode = it; push() }) { pressed ->
-                        fire(HapticControl.MODE, pressed)
-                    }
-                }
-            }
-            Column(
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                PadButton(label1, buttonSize, pressed = b1, onChange = { b1 = it; push() }) { pressed ->
-                    fire(if (isGenesisPad) HapticControl.BUTTON_B else HapticControl.BUTTON_1, pressed)
-                }
-                if (label3.isNotEmpty()) {
-                    PadButton(label3, buttonSize, pressed = b3, onChange = { b3 = it; push() }) { pressed ->
-                        fire(HapticControl.BUTTON_C, pressed)
-                    }
-                }
-                PadButton(label2, buttonSize, pressed = b2, onChange = { b2 = it; push() }) { pressed ->
-                    fire(if (isGenesisPad) HapticControl.BUTTON_A else HapticControl.BUTTON_2, pressed)
-                }
-                PadButton("Start", buttonSize, small = true, pressed = start, onChange = { start = it; push() }) { pressed ->
-                    fire(startControl, pressed)
-                }
-            }
+    // The placed rects, recomputed when the view size or the
+    // layout changes — the same math the editor drags against,
+    // so play and the editor can never drift apart.
+    val placed = remember(viewSize, layout, pad) {
+        if (viewSize.width <= 0 || viewSize.height <= 0) {
+            emptyList()
+        } else {
+            editedOverlayRects(
+                viewSize.width, viewSize.height, layout, pad, density.density,
+            )
         }
     }
-}
 
-/** A blade-shaped overlay button: 45-degree cut, dark glass when
- *  idle, solid Sega blue when pressed. No circles, no pills.
- *  56 dp: with 12 dp edge padding the D-pad and the action column
- *  both fit inside the black pillars at the audit geometry
- *  (2424x1080, density 2.625) — see [overlayButtonRects]. The
- *  size comes from the overlay-editor layout (56 dp at 1.0x).
- *  [onHaptic] fires the control's press / release haptic; the
- *  D-pad's own haptic is handled in OverlayPad, which is the
- *  only place that can see direction changes. */
-@Composable
-private fun PadButton(
-    label: String,
-    size: androidx.compose.ui.unit.Dp,
-    pressed: Boolean,
-    small: Boolean = false,
-    onChange: (Boolean) -> Unit,
-    onHaptic: ((Boolean) -> Unit)? = null,
-) {
     Box(
         modifier = Modifier
-            .size(size)
-            .clip(ArcadiaBladeShape)
-            .background(
-                if (pressed) ArcadiaTokens.SegaBlue
-                else ArcadiaTokens.DarkPanel.copy(alpha = 0.5f),
-            )
-            .pointerInput(Unit) {
-                detectTapGestures(
-                    onPress = {
-                        onChange(true)
-                        onHaptic?.invoke(true)
-                        tryAwaitRelease()
-                        onChange(false)
-                        onHaptic?.invoke(false)
-                    }
-                )
-            },
-        contentAlignment = Alignment.Center,
+            .fillMaxSize()
+            .onSizeChanged { viewSize = it }
+            .graphicsLayer { alpha = layout.opacity },
     ) {
-        AText(
-            text = label,
-            color = ArcadiaTokens.BoxWhite,
-            fontFamily = ArcadiaFonts.headline,
-            fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
-            fontStyle = androidx.compose.ui.text.font.FontStyle.Italic,
-            fontSizeSp = if (small) 13 else 20,
-        )
+        for (p in placed) {
+            val wDp = with(density) { (p.rect.right - p.rect.left).toDp() }
+            val hDp = with(density) { (p.rect.bottom - p.rect.top).toDp() }
+            Box(
+                modifier = Modifier
+                    .offset { IntOffset(p.rect.left, p.rect.top) }
+                    .size(wDp, hDp),
+            ) {
+                if (p.id == "dpad") {
+                    PadDpad(
+                        pad = pad,
+                        size = wDp,
+                        pressedMask = dpadMask,
+                        onMask = { mask ->
+                            dpadMask = mask
+                            push()
+                        },
+                    )
+                } else {
+                    val spec = pad.specFor(p.id) ?: continue
+                    PadRoundButton(
+                        spec = spec,
+                        size = wDp,
+                        pressed = pressedFor(p.id),
+                        onChange = { value ->
+                            setPressed(p.id, value)
+                            push()
+                        },
+                    ) { pressed ->
+                        haptics.play(entry.system, controlFor(p.id), pressed)
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -441,7 +445,10 @@ private fun PadButton(
  * library. The content is now ~318 dp (compact blades, 8 dp
  * spacing, 14 dp padding, smaller title), so every button
  * including Quit is visible and tappable; LayoutFitTest
- * measures Quit's bottom edge at the device viewport.
+ * measures Quit's bottom edge at the device viewport. v0.3.1
+ * adds one compact blade (Edit overlay for this game, +42 dp
+ * → ~360 dp), still inside the 395 dp budget — the test
+ * measures it too.
  */
 @Composable
 fun PauseBlade(
@@ -454,6 +461,10 @@ fun PauseBlade(
     // Phase 3 haptics (nullable so existing call sites — and the
     // LayoutFitTest — keep working without a player).
     haptics: HapticsPlayer? = null,
+    // v0.3.1: per-game overlay editor, opened from this menu.
+    // Nullable with a no-op default so existing call sites keep
+    // working; GameScreen passes the real opener.
+    onEditOverlay: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val wipeMs = if (ArcadiaMotion.reducedMotion(context)) 0 else ArcadiaMotion.WIPE_MS
@@ -543,6 +554,20 @@ fun PauseBlade(
                     val ok = session?.saveState() == true
                     session?.persistMemory()
                     onStatus(if (ok) "State saved." else "State save failed.")
+                },
+                primary = false,
+                compact = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            // v0.3.1: per-game overlay editor — this game's layout
+            // only, overriding the console default. One compact
+            // blade: the blade's content stays ~360dp, inside the
+            // 395dp fit budget (LayoutFitTest measures Quit).
+            BladeButton(
+                "Edit overlay for this game",
+                onClick = {
+                    haptics?.play(entry.system, HapticControl.MENU, true)
+                    onEditOverlay()
                 },
                 primary = false,
                 compact = true,

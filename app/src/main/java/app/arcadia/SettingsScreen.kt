@@ -58,6 +58,25 @@ fun SettingsScreen(
     val ink = if (dark) ArcadiaTokens.BoxWhite else ArcadiaTokens.InkNavy
     var page by remember { mutableStateOf(SettingsPage.MAIN) }
 
+    // v0.3.1: the overlay editor is a full-screen simulated
+    // game page (dark, like play) — not a page inside the
+    // scrolling Settings column. The v0.3.0 stepper page lived
+    // there and rendered white/light; this one replaces it
+    // outright and never scrolls.
+    if (page == SettingsPage.OVERLAY_EDITOR) {
+        OverlayEditorScreen(
+            initialSystem = GameSystem.GENESIS,
+            game = null,
+            loadLayout = { s -> AppSettings.overlayLayout(context, s) },
+            saveLayout = { s, l -> AppSettings.setOverlayLayout(context, s, l) },
+            resetLayout = { s ->
+                AppSettings.setOverlayLayout(context, s, OverlayLayout.DEFAULT)
+            },
+            onDone = { page = SettingsPage.CONTROLS },
+        )
+        return
+    }
+
     Row(modifier = Modifier.fillMaxSize().background(bg)) {
         LeftBladeRail(
             current = RailDestination.SETTINGS,
@@ -86,7 +105,6 @@ fun SettingsScreen(
                 SettingsPage.LIBRARY -> SettingsLibrary(ink) { page = SettingsPage.MAIN }
                 SettingsPage.BIOS -> SettingsBios(ink) { page = SettingsPage.MAIN }
                 SettingsPage.CONTROLS -> SettingsControls(ink, onOpenOverlayEditor = { page = SettingsPage.OVERLAY_EDITOR }) { page = SettingsPage.MAIN }
-                SettingsPage.OVERLAY_EDITOR -> SettingsOverlayEditor(ink) { page = SettingsPage.CONTROLS }
                 SettingsPage.AUDIO -> SettingsAudio(ink) { page = SettingsPage.MAIN }
                 SettingsPage.CORES -> SettingsCores(ink) { page = SettingsPage.MAIN }
                 SettingsPage.BACKUP -> SettingsBackup(ink) { page = SettingsPage.MAIN }
@@ -128,7 +146,7 @@ private fun SettingsHub(ink: Color, onOpen: (SettingsPage) -> Unit) {
     CheckerStrip()
     Spacer(Modifier.height(6.dp))
     StripedRow {
-        ArcadiaHeadline("Arcadia 0.3.0", ink, 20)
+        ArcadiaHeadline("Arcadia 0.3.1", ink, 20)
     }
     HubRow("Appearance", "Theme, display, CRT shaders", ink) { onOpen(SettingsPage.APPEARANCE) }
     HubRow("Library", "Games folder, covers folder, art cache", ink) { onOpen(SettingsPage.LIBRARY) }
@@ -137,7 +155,7 @@ private fun SettingsHub(ink: Color, onOpen: (SettingsPage) -> Unit) {
     HubRow("Audio", "Low-pass, Nuked FM, Butterworth filters", ink) { onOpen(SettingsPage.AUDIO) }
     HubRow("Cores", "Genesis Plus GX info", ink) { onOpen(SettingsPage.CORES) }
     HubRow("Backup", "What is kept, export settings", ink) { onOpen(SettingsPage.BACKUP) }
-    HubRow("About", "Arcadia 0.3.0, licences, trademark", ink) { onOpen(SettingsPage.ABOUT) }
+    HubRow("About", "Arcadia 0.3.1, licences, trademark", ink) { onOpen(SettingsPage.ABOUT) }
     HubRow("Diagnostics", "Library scan, diagnostics capture", ink) { onOpen(SettingsPage.DIAGNOSTICS) }
     HubRow("Help", "Run setup again", ink) { onOpen(SettingsPage.HELP) }
 }
@@ -427,11 +445,15 @@ private fun SettingsControls(
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             ArcadiaHeadline("Overlay", ink, 20)
             ArcadiaBody(
-                "D-pad bottom-left + the console's action buttons in a column " +
-                    "bottom-right + Start, on the edges of the screen, clear of " +
-                    "the game picture. Genesis and Sega CD use the 6-button pad " +
-                    "(X / Y / Z + Mode in a second column). Move, resize and " +
-                    "change the opacity of the overlay per console in the editor below.",
+                "The console's own pad — D-pad bottom-left, action " +
+                    "buttons bottom-right, Start where the hardware " +
+                    "has it — drawn outline-only on the edges of the " +
+                    "screen, clear of the game picture. Genesis and " +
+                    "Sega CD use the 6-button pad (X / Y / Z in a row " +
+                    "above A / B / C, Mode on the top edge). Open the " +
+                    "editor below to drag the controls around on a " +
+                    "simulated game page, per console; a game can " +
+                    "have its own layout from its pause menu.",
                 ink,
             )
         }
@@ -564,120 +586,6 @@ private fun SettingsControls(
             }
         }
     }
-    Spacer(Modifier.height(8.dp))
-    BackBlade(onBack)
-}
-
-/**
- * Overlay editor (Phase 3, Settings → Controls → Overlay):
- * move / resize / opacity per console, like HowlingDog. One
- * console at a time; the layout is remembered separately per
- * console and takes effect the next time a game launches. The
- * sliders are clamped (see OverlayLayout) so no position can
- * push a button onto the game picture or off the screen.
- */
-@Composable
-private fun SettingsOverlayEditor(ink: Color, onBack: () -> Unit) {
-    val context = LocalContext.current
-    var system by remember { mutableStateOf(GameSystem.GENESIS) }
-    var layout by remember(system) {
-        mutableStateOf(AppSettings.overlayLayout(context, system))
-    }
-
-    fun save(next: OverlayLayout) {
-        layout = next.clamped()
-        AppSettings.setOverlayLayout(context, system, layout)
-    }
-
-    @Composable
-    fun stepper(
-        label: String,
-        value: Int,
-        range: IntRange,
-        unit: String,
-        onChange: (Int) -> Unit,
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            ArcadiaBody("$label: $value$unit", ink)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TextBlade("-", onClick = { onChange((value - 4).coerceIn(range)) })
-                TextBlade("+", onClick = { onChange((value + 4).coerceIn(range)) })
-            }
-        }
-    }
-
-    SettingsHeading("Overlay editor", ink)
-    ArcadiaBody(
-        "Move, resize and change the opacity of the touch overlay — " +
-            "per console, remembered separately. Applies the next time " +
-            "you launch a game on that console. The buttons always stay " +
-            "clear of the game picture.",
-        ink,
-    )
-    ArcadiaBody("Console", ink)
-    for (s in GameSystem.entries) {
-        ChoiceBlade(s.label, system == s) {
-            system = s
-            layout = AppSettings.overlayLayout(context, s)
-        }
-    }
-    StripedRow {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            ArcadiaHeadline(system.label, ink, 20)
-            stepper(
-                "D-pad left/right", layout.dpadDxDp,
-                OverlayLayout.DPAD_DX_MIN..OverlayLayout.DPAD_DX_MAX, " dp",
-            ) { save(layout.copy(dpadDxDp = it)) }
-            stepper(
-                "D-pad up/down", layout.dpadDyDp,
-                OverlayLayout.DY_MIN..OverlayLayout.DY_MAX, " dp",
-            ) { save(layout.copy(dpadDyDp = it)) }
-            stepper(
-                "Buttons left/right", layout.actionDxDp,
-                OverlayLayout.ACTION_DX_MIN..OverlayLayout.ACTION_DX_MAX, " dp",
-            ) { save(layout.copy(actionDxDp = it)) }
-            stepper(
-                "Buttons up/down", layout.actionDyDp,
-                OverlayLayout.DY_MIN..OverlayLayout.DY_MAX, " dp",
-            ) { save(layout.copy(actionDyDp = it)) }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                ArcadiaBody("Size: ${(layout.scale * 100).toInt()}%", ink)
-                BladeSlider(
-                    value = (layout.scale * 100).toInt(),
-                    range = 75..115,
-                    onValueChange = { save(layout.copy(scale = it / 100f)) },
-                    modifier = Modifier.weight(1f),
-                )
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                ArcadiaBody("Opacity: ${(layout.opacity * 100).toInt()}%", ink)
-                BladeSlider(
-                    value = (layout.opacity * 100).toInt(),
-                    range = 30..100,
-                    onValueChange = { save(layout.copy(opacity = it / 100f)) },
-                    modifier = Modifier.weight(1f),
-                )
-            }
-        }
-    }
-    BladeButton(
-        "Reset ${system.label} layout",
-        onClick = { save(OverlayLayout.DEFAULT) },
-        primary = false,
-        modifier = Modifier.fillMaxWidth(),
-    )
     Spacer(Modifier.height(8.dp))
     BackBlade(onBack)
 }
@@ -977,7 +885,7 @@ private fun SettingsAbout(ink: Color, onBack: () -> Unit) {
     SettingsHeading("About", ink)
     StripedRow {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            ArcadiaHeadline("Arcadia 0.3.0", ink, 20)
+            ArcadiaHeadline("Arcadia 0.3.1", ink, 20)
             ArcadiaBody(
                 "Arcadia is unofficial and is not affiliated with or endorsed by Sega. " +
                     "Sega, Genesis, Mega Drive, Master System, Game Gear, Sega CD and " +

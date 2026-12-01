@@ -413,8 +413,36 @@ class LayoutFitTest {
                 onQuit = {},
             )
         }
-        assertFits("RESUME", "SAVE STATE", "LOAD STATE", "QUIT TO LIBRARY")
+        assertFits("RESUME", "SAVE STATE", "LOAD STATE", "QUIT TO LIBRARY", "EDIT OVERLAY FOR THIS GAME")
         DiagnosticsCapture.reset()
+    }
+
+    @Test
+    fun overlayEditorFits() {
+        // v0.3.1: the editor is one 923x411dp page — 64dp top
+        // bar, the simulated game page, 44dp bottom bar — with
+        // no scrolling. The top bar's buttons must sit inside
+        // the 395dp budget; the simulated picture's label must
+        // be visible; the console blades must exist (they sit
+        // in the bottom bar, at the very bottom edge like the
+        // in-game overlay's own bottom row, so they are
+        // asserted present, not budgeted).
+        composeRule.setContent {
+            Box(modifier = Modifier.requiredSize(923.dp, 411.dp)) {
+                OverlayEditorScreen(
+                    initialSystem = GameSystem.GENESIS,
+                    game = null,
+                    loadLayout = { OverlayLayout.DEFAULT },
+                    saveLayout = { _, _ -> },
+                    resetLayout = {},
+                    onDone = {},
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        assertFits("SAVE", "RESET", "BACK", "SIMULATED GAME PICTURE")
+        composeRule.onNodeWithText("SEGA CD").assertExists()
+        composeRule.onNodeWithText("GENESIS").assertExists()
     }
 
     private fun sonicEntry() = GameEntry(

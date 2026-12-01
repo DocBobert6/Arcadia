@@ -85,7 +85,7 @@ class DiagnosticsCaptureTest {
 
         val report = DiagnosticsCapture.buildReport(context)
         assertTrue(report.contains("ARCADIA DIAGNOSTICS REPORT"))
-        assertTrue(report.contains("0.3.0"))
+        assertTrue(report.contains("0.3.1"))
         assertTrue(report.contains(CoreOptions.CORE_SO_SHA256))
         assertTrue(report.contains("Genesis Plus GX"))
         assertTrue(report.contains("Sonic The Hedgehog 2"))

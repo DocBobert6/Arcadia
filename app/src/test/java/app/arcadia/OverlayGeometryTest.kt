@@ -6,9 +6,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Overlay geometry tests (v0.2.2): no touch-overlay button may
+ * Overlay geometry tests (v0.3.1): no touch-overlay control may
  * overlap the game picture. Pure Kotlin, no Android — the rects
- * come from the same math GameView.onDraw uses.
+ * come from the same math GameView.onDraw uses, and from each
+ * console's authentic pad ([ControllerPad]).
  *
  * The audit geometry is the Pixel 10a landscape frame, 2424x1080
  * at density 2.625: 56 dp buttons = 147 px, 12 dp padding = 32 px
@@ -22,15 +23,22 @@ class OverlayGeometryTest {
     private val padPx = 32 // 12 dp @ 2.625
     private val gapPx = 21 // 8 dp @ 2.625
 
-    private fun assertClearOfPicture(
-        frameW: Int, frameH: Int, integerScaling: Boolean, actionCount: Int,
-    ) {
+    private fun rectsFor(pad: ControllerPad) =
+        controllerButtonRects(viewW, viewH, pad, buttonPx, padPx, gapPx)
+
+    private fun byId(pad: ControllerPad): Map<String, OverlayRect> =
+        rectsFor(pad).associate { it.id to it.rect }
+
+    private fun assertClearOfPicture(pad: ControllerPad, frameW: Int, frameH: Int, integerScaling: Boolean) {
         val frame = gameFrameRect(viewW, viewH, frameW, frameH, integerScaling)
-        val buttons = overlayButtonRects(viewW, viewH, buttonPx, padPx, gapPx, actionCount)
-        for (b in buttons) {
-            assertFalse("button $b overlaps game frame $frame", b.overlaps(frame))
-            // Every button is also fully on screen.
-            assertTrue(b.left >= 0 && b.top >= 0 && b.right <= viewW && b.bottom <= viewH)
+        for (p in rectsFor(pad)) {
+            assertFalse("control ${p.id} ${p.rect} overlaps game frame $frame", p.rect.overlaps(frame))
+            // Every control is also fully on screen.
+            assertTrue(
+                "control ${p.id} ${p.rect} off screen",
+                p.rect.left >= 0 && p.rect.top >= 0 &&
+                    p.rect.right <= viewW && p.rect.bottom <= viewH,
+            )
         }
     }
 
@@ -39,59 +47,144 @@ class OverlayGeometryTest {
         // The audit's measured frame: x 572–1851, y 92–987.
         val frame = gameFrameRect(viewW, viewH, 320, 224, true)
         assertEquals(OverlayRect(572, 92, 1852, 988), frame)
-        assertClearOfPicture(320, 224, true, 4)
+        assertClearOfPicture(ControllerPad.GENESIS_SIX, 320, 224, true)
+        assertClearOfPicture(ControllerPad.GENESIS_THREE, 320, 224, true)
     }
 
     @Test
-    fun sixButtonPadClearsThePicture() {
-        // Phase 3: the Genesis / Sega CD 6-button pad adds a
-        // second column (X, Y, Z, Mode) left of the main column,
-        // on the same four rows. The right pillar is 572px wide,
-        // so the second column still clears the frame — in
-        // integer and fractional fit alike.
-        val frame = gameFrameRect(viewW, viewH, 320, 224, true)
-        val buttons = overlayButtonRects(viewW, viewH, buttonPx, padPx, gapPx, 4, true)
-        assertEquals(12, buttons.size)
-        for (b in buttons) {
-            assertFalse("button $b overlaps game frame $frame", b.overlaps(frame))
-            assertTrue(b.left >= 0 && b.top >= 0 && b.right <= viewW && b.bottom <= viewH)
-        }
-        val frameFrac = gameFrameRect(viewW, viewH, 320, 224, false)
-        for (b in buttons) {
-            assertFalse("button $b overlaps fractional frame $frameFrac", b.overlaps(frameFrac))
-        }
+    fun everyConsoleClearsItsOwnFrame() {
+        assertClearOfPicture(ControllerPad.GENESIS_SIX, 320, 224, true)
+        assertClearOfPicture(ControllerPad.GENESIS_THREE, 320, 224, true)
+        assertClearOfPicture(ControllerPad.MASTER_SYSTEM, 256, 224, true)
+        assertClearOfPicture(ControllerPad.GAME_GEAR, 160, 144, true)
+        assertClearOfPicture(ControllerPad.SG1000, 256, 192, true)
+        // Sega CD plays on the Genesis pad over a Genesis frame.
+        assertClearOfPicture(ControllerPad.forSystem(GameSystem.SEGA_CD), 320, 224, true)
     }
 
     @Test
-    fun sixButtonSecondColumnSitsOnTheSameRows() {
-        val main = overlayButtonRects(viewW, viewH, buttonPx, padPx, gapPx, 4, false)
-        val six = overlayButtonRects(viewW, viewH, buttonPx, padPx, gapPx, 4, true)
-        // First 8 rects identical (D-pad + main column); the
-        // second column is the last 4, same tops, one button +
-        // gap left of the main column.
-        assertEquals(main, six.subList(0, 8))
-        for (i in 0 until 4) {
-            assertEquals(main[4 + i].top, six[8 + i].top)
-            assertEquals(main[4 + i].bottom, six[8 + i].bottom)
-            assertEquals(main[4 + i].left - buttonPx - gapPx, six[8 + i].left)
+    fun everyConsoleClearsTheFractionalFrame() {
+        // Fractional fit draws wider, so the pillars shrink —
+        // the controls must still clear the frame.
+        for ((pad, fw, fh) in listOf(
+            ControllerPad.GENESIS_SIX to (320 to 224),
+            ControllerPad.MASTER_SYSTEM to (256 to 224),
+            ControllerPad.GAME_GEAR to (160 to 144),
+            ControllerPad.SG1000 to (256 to 192),
+        )) {
+            assertClearOfPicture(pad, fw.first, fw.second, false)
         }
     }
 
     @Test
-    fun masterSystemAndGameGearFrames() {
-        assertClearOfPicture(256, 224, true, 3) // SMS 256x224, 2-button
-        assertClearOfPicture(160, 144, true, 3) // Game Gear 160x144
-        assertClearOfPicture(256, 192, true, 3) // SG-1000 256x192
+    fun dpadIsOneSquareClusterBottomLeft() {
+        for (pad in listOf(
+            ControllerPad.GENESIS_SIX,
+            ControllerPad.MASTER_SYSTEM,
+            ControllerPad.GAME_GEAR,
+            ControllerPad.SG1000,
+        )) {
+            val dpad = byId(pad)["dpad"]!!
+            // Square (the dish is a circle) and bottom-left.
+            assertEquals(dpad.right - dpad.left, dpad.bottom - dpad.top)
+            assertEquals(padPx, dpad.left)
+            assertEquals(viewH - padPx, dpad.bottom)
+        }
     }
 
     @Test
-    fun integerScalingOffFractionalFit() {
-        // Fractional fit draws wider (1542 px for Sonic 2), so the
-        // pillars shrink — the buttons must still clear the frame.
-        val frame = gameFrameRect(viewW, viewH, 320, 224, false)
-        assertEquals(1542, frame.right - frame.left)
-        assertClearOfPicture(320, 224, false, 4)
-        assertClearOfPicture(256, 224, false, 3)
+    fun controlCountsMatchTheHardware() {
+        assertEquals(9, rectsFor(ControllerPad.GENESIS_SIX).size)
+        assertEquals(5, rectsFor(ControllerPad.GENESIS_THREE).size)
+        assertEquals(3, rectsFor(ControllerPad.MASTER_SYSTEM).size)
+        assertEquals(4, rectsFor(ControllerPad.GAME_GEAR).size)
+        assertEquals(3, rectsFor(ControllerPad.SG1000).size)
+        // No Start on the Master System / SG-1000 pad at all.
+        assertFalse("start" in byId(ControllerPad.MASTER_SYSTEM))
+        assertFalse("start" in byId(ControllerPad.SG1000))
+        assertFalse("mode" in byId(ControllerPad.MASTER_SYSTEM))
+    }
+
+    @Test
+    fun genesisArcRisesFromAToC() {
+        // A leftmost and lowest, B centre and higher, C
+        // rightmost and highest — the rising crescent arc, not
+        // a straight row.
+        for (pad in listOf(ControllerPad.GENESIS_THREE, ControllerPad.GENESIS_SIX)) {
+            val r = byId(pad)
+            val a = r["a"]!!
+            val b = r["b"]!!
+            val c = r["c"]!!
+            assertTrue("A is not the lowest: $a $b $c", a.top > b.top && b.top > c.top)
+            assertTrue("A is not leftmost", a.left < b.left && b.left < c.left)
+            assertEquals(a.top - ControllerPad.arcRisePx(buttonPx, gapPx), c.top)
+            assertEquals(a.top - ControllerPad.arcRisePx(buttonPx, gapPx) / 2, b.top)
+        }
+    }
+
+    @Test
+    fun sixButtonRowsSitAboveTheArc() {
+        // X/Y/Z directly above A/B/C, smaller, on the same
+        // columns; Start centre and Mode top-right above them.
+        val r = byId(ControllerPad.GENESIS_SIX)
+        val a = r["a"]!!
+        val x = r["x"]!!
+        val y = r["y"]!!
+        val z = r["z"]!!
+        val start = r["start"]!!
+        val mode = r["mode"]!!
+        assertTrue("X is not above A", x.bottom <= a.top - gapPx)
+        assertTrue("Y is not above B", y.bottom <= r["b"]!!.top - gapPx)
+        assertTrue("Z is not above C", z.bottom <= r["c"]!!.top - gapPx)
+        assertTrue("X/Y/Z are not smaller than A/B/C", x.bottom - x.top < a.bottom - a.top)
+        // X over A, Y over B, Z over C (same columns).
+        assertEquals(a.left + (a.right - a.left - (x.right - x.left)) / 2, x.left)
+        assertEquals(r["b"]!!.left + (r["b"]!!.right - r["b"]!!.left - (y.right - y.left)) / 2, y.left)
+        assertEquals(r["c"]!!.left + (r["c"]!!.right - r["c"]!!.left - (z.right - z.left)) / 2, z.left)
+        // Start centred over the grid, Mode at the top-right.
+        assertTrue("Start is not above X/Y/Z", start.bottom <= x.top - gapPx)
+        assertTrue("Mode is not above X/Y/Z", mode.bottom <= x.top - gapPx)
+        assertTrue("Mode is not top-right", mode.left > start.left && mode.right <= viewW - padPx)
+    }
+
+    @Test
+    fun gameGearButtonsAreDiagonal() {
+        // 1 lower-left, 2 upper-right — never a horizontal row
+        // (that is the Master System layout).
+        val r = byId(ControllerPad.GAME_GEAR)
+        val one = r["1"]!!
+        val two = r["2"]!!
+        assertTrue("1 is not lower than 2", one.top > two.top)
+        assertTrue("2 is not right of 1", two.left > one.left)
+        // Start sits above Button 2.
+        val start = r["start"]!!
+        assertTrue("Start is not above 2", start.bottom <= two.top - gapPx)
+        // Master System, for contrast: 1/2 on one horizontal row.
+        val sms = byId(ControllerPad.MASTER_SYSTEM)
+        assertEquals(sms["1"]!!.top, sms["2"]!!.top)
+        assertTrue(sms["2"]!!.left > sms["1"]!!.left)
+    }
+
+    @Test
+    fun editorCanvasHoldsTheSixButtonPad() {
+        // The editor's canvas at the device height: a 64dp top
+        // bar + a 44dp bottom bar leave a 303dp canvas (density
+        // 1.0 here, the test environment). The tallest pad
+        // (Genesis 6-button) must fit that canvas and clear the
+        // simulated frame — the editor never scrolls, so its
+        // content has nowhere to hide.
+        val canvasW = 923
+        val canvasH = 303
+        val pad = ControllerPad.GENESIS_SIX
+        val frame = gameFrameRect(canvasW, canvasH, 320, 224, true)
+        for (p in controllerButtonRects(canvasW, canvasH, pad, 56, 12, 8)) {
+            assertFalse("control ${p.id} ${p.rect} overlaps simulated frame $frame", p.rect.overlaps(frame))
+            assertTrue(
+                "control ${p.id} ${p.rect} off the editor canvas",
+                p.rect.left >= 0 && p.rect.top >= 0 &&
+                    p.rect.right <= canvasW && p.rect.bottom <= canvasH,
+            )
+        }
     }
 
     @Test

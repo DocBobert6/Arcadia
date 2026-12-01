@@ -3,26 +3,51 @@ package app.arcadia
 import kotlin.math.roundToInt
 
 /**
- * The overlay editor (Phase 3, Settings → Controls → Overlay):
- * move / resize / opacity per console, like HowlingDog. One
- * layout per console, remembered separately.
+ * The overlay editor model (Phase 3, v0.3.1): free drag of every
+ * control on a simulated game page, plus resize (scale) and
+ * opacity, per console — with a per-game override (see
+ * AppSettings.effectiveOverlayLayout). The D-pad moves as one
+ * cluster; each action button drags on its own.
  *
  * The clamps are not arbitrary: at the audit geometry
  * (2424x1080, density 2.625) the worst corner of every range
  * still keeps every button clear of the game picture and on
- * screen — [OverlayGeometryTest] proves the four corners, so
- * the editor cannot push a button onto the picture or off the
+ * screen — [OverlayLayoutTest] proves the four corners, so the
+ * editor cannot push a button onto the picture or off the
  * edge, whatever the user drags. The ranges were derived from
  * that geometry: the D-pad's right edge sits 225px left of the
- * frame at 56dp, and the 6-button pad's second column sits
- * 181px right of it at the largest scale (1.15x), so the D-pad
- * may move +64dp right and the columns -60dp left and still
- * clear. Proof scope: the integer-scaled reference image (the
- * default). With integer scaling off the picture draws wider
- * and the pillars shrink, so the extreme editor corners can
- * touch the picture's edge there — the buttons still stay
- * on screen, and the default layout clears in both modes.
+ * frame at 56dp, so the D-pad may move +64dp right and still
+ * clear; the 2-button clusters sit 181px right of the frame at
+ * the largest scale (1.15x), so they may move -60dp left. The
+ * Genesis rows are three wide, so their face buttons are 0.8x
+ * and their leftward range is -20dp instead — at 1.15x the row
+ * sits 93px right of the picture and -20dp still clears it by
+ * 41px (see ControllerPad). The pad-aware ranges live in
+ * [clamped] / [totalOffset], which take the pad; without a pad
+ * the global ranges apply.
+ * v0.3.1: per-control offsets are clamped so the TOTAL offset
+ * (cluster + control) never exceeds those ranges — the same
+ * proof covers free drag. Proof scope: the integer-scaled
+ * reference image (the default). With integer scaling off the
+ * picture draws wider and the pillars shrink, so the extreme
+ * editor corners can touch the picture's edge there — the
+ * buttons still stay on screen, and the default layout clears
+ * in both modes.
  */
+/**
+ * Per-control free offsets (v0.3.1): the editor drags each
+ * control on the simulated game page, so every control id
+ * ("dpad", "a", "b", "c", "x", "y", "z", "mode", "start", "1",
+ * "2") carries its own dp offset on top of its cluster offset.
+ * The D-pad moves as one cluster — it is one physical control.
+ *
+ * The TOTAL offset (cluster + control) is what the clamps
+ * bound: a control offset may never push its control past the
+ * cluster range the worst-corner proof covers, so the proof in
+ * [OverlayLayoutTest] still holds with per-control drag.
+ */
+data class ControlOffset(val dxDp: Int = 0, val dyDp: Int = 0)
+
 data class OverlayLayout(
     val dpadDxDp: Int = 0,
     val dpadDyDp: Int = 0,
@@ -30,6 +55,7 @@ data class OverlayLayout(
     val actionDyDp: Int = 0,
     val scale: Float = 1.0f,
     val opacity: Float = 1.0f,
+    val controls: Map<String, ControlOffset> = emptyMap(),
 ) {
     companion object {
         const val DPAD_DX_MIN = -12
@@ -45,14 +71,29 @@ data class OverlayLayout(
 
         val DEFAULT = OverlayLayout()
 
-        /** Defensive parse of the stored "dx,dy,ax,ay,scale,opacity"
-         *  string: anything malformed is the default layout, never
-         *  a crash and never a wild value. */
+        /** Defensive parse of the stored layout string. The
+         *  v0.3.0 form is "dx,dy,ax,ay,scale,opacity"; v0.3.1
+         *  appends per-control offsets as ";id=dx,dy" entries.
+         *  Anything malformed is the default layout, never a
+         *  crash and never a wild value; a malformed control
+         *  entry is dropped and the rest still parse. */
         fun parse(raw: String?): OverlayLayout {
             if (raw.isNullOrBlank()) return DEFAULT
             return try {
-                val parts = raw.split(",")
+                val segments = raw.split(";")
+                val parts = segments[0].split(",")
                 if (parts.size != 6) return DEFAULT
+                val controls = LinkedHashMap<String, ControlOffset>()
+                for (seg in segments.drop(1)) {
+                    val kv = seg.split("=")
+                    if (kv.size != 2) continue
+                    val id = kv[0].trim()
+                    val xy = kv[1].split(",")
+                    if (id.isEmpty() || xy.size != 2) continue
+                    val dx = xy[0].trim().toIntOrNull() ?: continue
+                    val dy = xy[1].trim().toIntOrNull() ?: continue
+                    controls[id] = ControlOffset(dx, dy)
+                }
                 OverlayLayout(
                     dpadDxDp = parts[0].trim().toInt(),
                     dpadDyDp = parts[1].trim().toInt(),
@@ -60,6 +101,7 @@ data class OverlayLayout(
                     actionDyDp = parts[3].trim().toInt(),
                     scale = parts[4].trim().toFloat(),
                     opacity = parts[5].trim().toFloat(),
+                    controls = controls,
                 ).clamped()
             } catch (_: Exception) {
                 DEFAULT
@@ -67,57 +109,119 @@ data class OverlayLayout(
         }
     }
 
-    fun clamped(): OverlayLayout = copy(
-        dpadDxDp = dpadDxDp.coerceIn(DPAD_DX_MIN, DPAD_DX_MAX),
-        dpadDyDp = dpadDyDp.coerceIn(DY_MIN, DY_MAX),
-        actionDxDp = actionDxDp.coerceIn(ACTION_DX_MIN, ACTION_DX_MAX),
-        actionDyDp = actionDyDp.coerceIn(DY_MIN, DY_MAX),
-        scale = scale.coerceIn(SCALE_MIN, SCALE_MAX),
-        opacity = opacity.coerceIn(OPACITY_MIN, OPACITY_MAX),
-    )
+    /** The stored offset for one control id (0,0 when unmoved). */
+    fun controlOffset(id: String): ControlOffset = controls[id] ?: ControlOffset()
 
-    fun serialize(): String =
-        "$dpadDxDp,$dpadDyDp,$actionDxDp,$actionDyDp,$scale,$opacity"
+    /**
+     * The TOTAL offset a control is drawn at: its cluster
+     * offset plus its own free offset, each axis clamped to
+     * the range the worst-corner proof covers — the D-pad
+     * range for "dpad", the action range for every button.
+     * [pad] narrows the action range for the 3-wide Genesis
+     * rows (see ControllerPad); without it the global range
+     * applies.
+     */
+    fun totalOffset(id: String, pad: ControllerPad? = null): ControlOffset {
+        val own = controlOffset(id)
+        val actionDxMin = pad?.actionDxMinDp ?: ACTION_DX_MIN
+        return if (id == "dpad") {
+            ControlOffset(
+                (dpadDxDp + own.dxDp).coerceIn(DPAD_DX_MIN, DPAD_DX_MAX),
+                (dpadDyDp + own.dyDp).coerceIn(DY_MIN, DY_MAX),
+            )
+        } else {
+            ControlOffset(
+                (actionDxDp + own.dxDp).coerceIn(actionDxMin, ACTION_DX_MAX),
+                (actionDyDp + own.dyDp).coerceIn(DY_MIN, DY_MAX),
+            )
+        }
+    }
+
+    /** A copy with one control moved by [dxDp]/[dyDp] dp
+     *  (absolute, not a delta), clamped so the total offset
+     *  stays inside the proved ranges. */
+    fun withControlOffset(
+        id: String, dxDp: Int, dyDp: Int, pad: ControllerPad? = null,
+    ): OverlayLayout {
+        val next = controls.toMutableMap()
+        if (dxDp == 0 && dyDp == 0) next.remove(id) else next[id] = ControlOffset(dxDp, dyDp)
+        return copy(controls = next).clamped(pad)
+    }
+
+    fun clamped(pad: ControllerPad? = null): OverlayLayout {
+        val actionDxMin = pad?.actionDxMinDp ?: ACTION_DX_MIN
+        val base = copy(
+            dpadDxDp = dpadDxDp.coerceIn(DPAD_DX_MIN, DPAD_DX_MAX),
+            dpadDyDp = dpadDyDp.coerceIn(DY_MIN, DY_MAX),
+            actionDxDp = actionDxDp.coerceIn(actionDxMin, ACTION_DX_MAX),
+            actionDyDp = actionDyDp.coerceIn(DY_MIN, DY_MAX),
+            scale = scale.coerceIn(SCALE_MIN, SCALE_MAX),
+            opacity = opacity.coerceIn(OPACITY_MIN, OPACITY_MAX),
+        )
+        // Each control's own offset is clamped against its
+        // cluster offset, so the TOTAL stays in range (see
+        // totalOffset) — a wild per-control value can never
+        // push a button past the proved corners.
+        val fixed = LinkedHashMap<String, ControlOffset>()
+        for ((id, own) in base.controls) {
+            val total = base.totalOffset(id, pad)
+            val clusterDx = if (id == "dpad") base.dpadDxDp else base.actionDxDp
+            val clusterDy = if (id == "dpad") base.dpadDyDp else base.actionDyDp
+            val dx = total.dxDp - clusterDx
+            val dy = total.dyDp - clusterDy
+            if (dx != 0 || dy != 0) fixed[id] = ControlOffset(dx, dy)
+        }
+        return base.copy(controls = fixed)
+    }
+
+    fun serialize(): String {
+        val base = "$dpadDxDp,$dpadDyDp,$actionDxDp,$actionDyDp,$scale,$opacity"
+        if (controls.isEmpty()) return base
+        val extra = controls.entries
+            .sortedBy { it.key }
+            .joinToString(";") { (id, o) -> "$id=${o.dxDp},${o.dyDp}" }
+        return "$base;$extra"
+    }
 
     /** The on-screen button size for this layout (56dp base). */
     fun buttonSizeDp(): Float = 56f * scale
 }
 
 /**
- * Every overlay button's rect with a layout applied: the same
- * math as [overlayButtonRects], with the button size scaled and
- * the D-pad / action-column offsets applied. The first four
- * rects are always the D-pad (up, left, right, down); the rest
- * are the action column(s). [density] is the device density
+ * One placed overlay control: its id ("dpad", "a", "b", "c",
+ * "x", "y", "z", "mode", "start", "1", "2") and its pixel rect.
+ * The in-game pad and the editor both place controls from this
+ * one list, so what the editor shows is what play shows.
+ */
+data class PlacedControl(val id: String, val rect: OverlayRect)
+
+/**
+ * Every overlay control's rect with a layout applied: the pad's
+ * default rects from [controllerButtonRects], with each control
+ * shifted by its TOTAL offset (cluster + its own free drag) and
+ * the button size scaled. [density] is the device density
  * (2.625 on the Pixel 10a).
  */
 fun editedOverlayRects(
     viewW: Int, viewH: Int,
     layout: OverlayLayout,
-    actionCount: Int,
-    sixButton: Boolean,
+    pad: ControllerPad,
     density: Float,
-): List<OverlayRect> {
-    val l = layout.clamped()
+): List<PlacedControl> {
+    val l = layout.clamped(pad)
     val buttonPx = (l.buttonSizeDp() * density).roundToInt()
     val padPx = (12f * density).roundToInt()
     val gapPx = (8f * density).roundToInt()
-    val base = overlayButtonRects(viewW, viewH, buttonPx, padPx, gapPx, actionCount, sixButton)
-    val dxDpad = (l.dpadDxDp * density).roundToInt()
-    val dyDpad = (l.dpadDyDp * density).roundToInt()
-    val dxAction = (l.actionDxDp * density).roundToInt()
-    val dyAction = (l.actionDyDp * density).roundToInt()
-    return base.mapIndexed { i, r ->
-        if (i < 4) {
-            r.copy(
-                left = r.left + dxDpad, right = r.right + dxDpad,
-                top = r.top + dyDpad, bottom = r.bottom + dyDpad,
-            )
-        } else {
-            r.copy(
-                left = r.left + dxAction, right = r.right + dxAction,
-                top = r.top + dyAction, bottom = r.bottom + dyAction,
-            )
-        }
+    val base = controllerButtonRects(viewW, viewH, pad, buttonPx, padPx, gapPx)
+    return base.map { placed ->
+        val total = l.totalOffset(placed.id, pad)
+        val dx = (total.dxDp * density).roundToInt()
+        val dy = (total.dyDp * density).roundToInt()
+        placed.copy(
+            rect = placed.rect.copy(
+                left = placed.rect.left + dx, right = placed.rect.right + dx,
+                top = placed.rect.top + dy, bottom = placed.rect.bottom + dy,
+            ),
+        )
     }
 }

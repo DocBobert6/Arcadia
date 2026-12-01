@@ -55,6 +55,10 @@ object AppSettings {
     // Overlay editor (v0.3.0): per-console layout string,
     // "overlay-<system>" -> "dx,dy,ax,ay,scale,opacity".
     private const val KEY_OVERLAY_PREFIX = "overlay-"
+    // Overlay editor (v0.3.1): per-game override, set from the
+    // pause menu — "overlay-game-<game id>" -> the same layout
+    // string. Absent = the game uses its console's default.
+    private const val KEY_GAME_OVERLAY_PREFIX = "overlay-game-"
 
     const val THEME_LIGHT = "light"
     const val THEME_DARK = "dark"
@@ -225,6 +229,40 @@ object AppSettings {
             KEY_OVERLAY_PREFIX + system.name, layout.clamped().serialize(),
         ).apply()
     }
+
+    /** The stored per-game overlay override, or null when the
+     *  game uses its console's default. Malformed = null, never
+     *  a crash — the default applies instead. */
+    fun gameOverlayLayout(context: Context, gameId: String): OverlayLayout? {
+        val raw = prefs(context).getString(KEY_GAME_OVERLAY_PREFIX + gameId, null)
+            ?: return null
+        val parsed = OverlayLayout.parse(raw)
+        return if (parsed == OverlayLayout.DEFAULT && raw != OverlayLayout.DEFAULT.serialize()) {
+            // parse() returns DEFAULT for malformed input too;
+            // a stored default serializes exactly, so anything
+            // else that parses to DEFAULT was malformed.
+            null
+        } else {
+            parsed
+        }
+    }
+
+    fun setGameOverlayLayout(context: Context, gameId: String, layout: OverlayLayout) {
+        prefs(context).edit().putString(
+            KEY_GAME_OVERLAY_PREFIX + gameId, layout.clamped().serialize(),
+        ).apply()
+    }
+
+    /** Forget a game's override — it goes back to its console's
+     *  default. Used by the editor's Reset in per-game mode. */
+    fun clearGameOverlayLayout(context: Context, gameId: String) {
+        prefs(context).edit().remove(KEY_GAME_OVERLAY_PREFIX + gameId).apply()
+    }
+
+    /** The layout a game actually plays with: its per-game
+     *  override when one exists, else its console's default. */
+    fun effectiveOverlayLayout(context: Context, entry: GameEntry): OverlayLayout =
+        gameOverlayLayout(context, entry.id) ?: overlayLayout(context, entry.system)
 
     // ------------------------------------------------------------ audio
 

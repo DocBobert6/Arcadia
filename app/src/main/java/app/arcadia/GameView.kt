@@ -8,6 +8,7 @@ import android.graphics.Paint
 import android.graphics.Rect
 import android.util.AttributeSet
 import android.view.View
+import kotlin.math.roundToInt
 
 /**
  * Draws the core's frame buffer with integer scaling, pillarboxed in
@@ -161,15 +162,22 @@ class GameView @JvmOverloads constructor(
 }
 
 /**
- * Pure overlay geometry (v0.2.2) — the same frame math as
- * [GameView.onDraw], plus the touch-overlay button rects, so a
- * plain unit test can prove no button ever overlaps the game
- * picture. The audit measured the B button ~227 px onto the
- * picture's bottom-right corner (frame x 572–1851, y 92–987 at
- * 2424x1080, integer scale 4); the overlay now lives in the
- * black pillars only: the D-pad bottom-left, the action buttons
- * in a vertical column bottom-right. All sizes are pixels; the
- * caller converts from dp at the device density.
+ * Pure overlay geometry (v0.3.1) — the same frame math as
+ * [GameView.onDraw], plus the per-console touch-overlay control
+ * rects, so a plain unit test can prove no control ever overlaps
+ * the game picture. The audit measured the B button ~227 px onto
+ * the picture's bottom-right corner (frame x 572–1851, y 92–987 at
+ * 2424x1080, integer scale 4); the overlay lives in the black
+ * pillars only: the D-pad bottom-left, the action cluster
+ * bottom-right. All sizes are pixels; the caller converts from
+ * dp at the device density.
+ *
+ * v0.3.1: the rects follow the authentic pad per console (see
+ * [ControllerPad]) — the Genesis A/B/C arc, the 6-button two
+ * rows of three, the Game Gear diagonal 1/2 — never one generic
+ * column. The Genesis face buttons are 0.85x (see
+ * ControllerPad.buttonSizeFactor): three full-size buttons do
+ * not fit the 572px right pillar at the largest scale.
  */
 data class OverlayRect(val left: Int, val top: Int, val right: Int, val bottom: Int) {
     fun overlaps(other: OverlayRect): Boolean =
@@ -202,53 +210,123 @@ fun gameFrameRect(
 }
 
 /**
- * Every overlay button's rect for one frame: the D-pad (up,
- * left, right, down) bottom-left, then the action buttons in a
- * vertical column bottom-right. [actionCount] is 4 for Genesis /
- * Sega CD (B, C, A, Start) and 3 for the 2-button systems
- * (1, 2, Start). [buttonPx], [padPx] and [gapPx] are the
- * button size, edge padding and inter-button gap in pixels.
+ * Every overlay control's rect for one frame, for one console's
+ * authentic pad ([ControllerPad]): the D-pad cluster bottom-left
+ * (one rect — the cross / squircle / disc is a single control),
+ * then the action cluster bottom-right in the pad's own
+ * arrangement. [buttonPx] is the base button size in pixels
+ * (the D-pad's size); the pad's face buttons scale from it by
+ * [ControllerPad.buttonSizeFactor] and each spec's sizeFactor.
+ * [padPx] and [gapPx] are the edge padding and inter-button gap
+ * in pixels.
  *
- * Phase 3: [sixButton] adds the Genesis 6-button pad's second
- * column (X, Y, Z, Mode) immediately left of the main column,
- * on the same four rows — the right pillar is 572px wide at
- * the audit geometry, so the second column still clears the
- * game picture (proved in OverlayGeometryTest).
+ * Genesis arc: A leftmost and lowest, B centre and higher, C
+ * rightmost and highest — C rises [ControllerPad.arcRisePx]
+ * above A. 6-button: X/Y/Z directly above A/B/C, smaller.
+ * Game Gear: 1 lower-left, 2 upper-right (diagonal). Master
+ * System / SG-1000: 1/2 side by side, horizontal. Start sits
+ * above its cluster (Genesis: top-centre; Game Gear: above
+ * Button 2); Mode sits top-right above the 6-button grid.
+ * Master System and SG-1000 have no Start on the pad at all.
  */
-fun overlayButtonRects(
+fun controllerButtonRects(
     viewW: Int, viewH: Int,
-    buttonPx: Int, padPx: Int, gapPx: Int, actionCount: Int,
-    sixButton: Boolean = false,
-): List<OverlayRect> {
-    val out = ArrayList<OverlayRect>()
-    // D-pad: three rows, bottom-left. Width is two buttons + gap.
-    val dpadW = 2 * buttonPx + gapPx
-    val dpadH = 3 * buttonPx + 2 * gapPx
-    val dpadTop = viewH - padPx - dpadH
-    val midX = padPx + (dpadW - buttonPx) / 2
-    // Up (centred over the middle column), then left / right, then down.
-    out += OverlayRect(midX, dpadTop, midX + buttonPx, dpadTop + buttonPx)
-    out += OverlayRect(padPx, dpadTop + buttonPx + gapPx, padPx + buttonPx, dpadTop + 2 * buttonPx + gapPx)
-    out += OverlayRect(
-        padPx + buttonPx + gapPx, dpadTop + buttonPx + gapPx,
-        padPx + 2 * buttonPx + gapPx, dpadTop + 2 * buttonPx + gapPx,
+    pad: ControllerPad,
+    buttonPx: Int, padPx: Int, gapPx: Int,
+): List<PlacedControl> {
+    val out = ArrayList<PlacedControl>()
+    val facePx = (buttonPx * pad.buttonSizeFactor).roundToInt()
+    val smallPx = (facePx * ControllerPad.SMALL_SIZE_FACTOR).roundToInt()
+    // D-pad: one SQUARE cluster rect, bottom-left — the dish
+    // is a circle, so the cluster is square: side two buttons
+    // + gap (the cross's extent). A taller rect would stretch
+    // the dish into an ellipse.
+    val dpadSide = 2 * buttonPx + gapPx
+    val dpadTop = viewH - padPx - dpadSide
+    out += PlacedControl(
+        "dpad",
+        OverlayRect(padPx, dpadTop, padPx + dpadSide, dpadTop + dpadSide),
     )
-    out += OverlayRect(midX, dpadTop + 2 * (buttonPx + gapPx), midX + buttonPx, dpadTop + 3 * buttonPx + 2 * gapPx)
-    // Action buttons: a vertical column, bottom-right.
-    val colH = actionCount * buttonPx + (actionCount - 1) * gapPx
-    val colTop = viewH - padPx - colH
-    val colLeft = viewW - padPx - buttonPx
-    for (i in 0 until actionCount) {
-        val top = colTop + i * (buttonPx + gapPx)
-        out += OverlayRect(colLeft, top, colLeft + buttonPx, top + buttonPx)
-    }
-    if (sixButton) {
-        // Second column (X, Y, Z, Mode) on the same rows, one
-        // button + gap left of the main column.
-        val col2Left = colLeft - buttonPx - gapPx
-        for (i in 0 until actionCount) {
-            val top = colTop + i * (buttonPx + gapPx)
-            out += OverlayRect(col2Left, top, col2Left + buttonPx, top + buttonPx)
+    val bottom = viewH - padPx
+    fun rect(left: Int, top: Int, size: Int) =
+        OverlayRect(left, top, left + size, top + size)
+
+    when (pad.layout) {
+        PadLayout.GENESIS_THREE, PadLayout.GENESIS_SIX -> {
+            // Three-wide arc row: A/B/C, C highest.
+            val gridW = 3 * facePx + 2 * gapPx
+            val gridLeft = viewW - padPx - gridW
+            val rise = ControllerPad.arcRisePx(buttonPx, gapPx)
+            val aTop = bottom - facePx
+            val bTop = aTop - rise / 2
+            val cTop = aTop - rise
+            val colLeft = { col: Int -> gridLeft + col * (facePx + gapPx) }
+            if (pad.layout == PadLayout.GENESIS_SIX) {
+                // X/Y/Z row directly above A/B/C, smaller and
+                // centred in their columns.
+                val xyzPx = (facePx * ControllerPad.XYZ_SIZE_FACTOR).roundToInt()
+                val xyzBottom = aTop - gapPx
+                val xyzTop = xyzBottom - xyzPx
+                for ((col, id) in listOf(0 to "x", 1 to "y", 2 to "z")) {
+                    out += PlacedControl(
+                        id,
+                        rect(colLeft(col) + (facePx - xyzPx) / 2, xyzTop, xyzPx),
+                    )
+                }
+                // Start centre + Mode top-right, one row above
+                // the X/Y/Z row.
+                val rowBottom = xyzTop - gapPx
+                pad.start?.let {
+                    out += PlacedControl(
+                        "start",
+                        rect(gridLeft + (gridW - smallPx) / 2, rowBottom - smallPx, smallPx),
+                    )
+                }
+                pad.mode?.let {
+                    out += PlacedControl(
+                        "mode",
+                        rect(viewW - padPx - smallPx, rowBottom - smallPx, smallPx),
+                    )
+                }
+            } else {
+                // Start top-centre above the arc row.
+                pad.start?.let {
+                    out += PlacedControl(
+                        "start",
+                        rect(gridLeft + (gridW - smallPx) / 2, cTop - gapPx - smallPx, smallPx),
+                    )
+                }
+            }
+            out += PlacedControl("a", rect(colLeft(0), aTop, facePx))
+            out += PlacedControl("b", rect(colLeft(1), bTop, facePx))
+            out += PlacedControl("c", rect(colLeft(2), cTop, facePx))
+        }
+        PadLayout.TWO_HORIZONTAL -> {
+            // 1/2 side by side, horizontal, bottom-right.
+            val rowW = 2 * facePx + gapPx
+            val rowLeft = viewW - padPx - rowW
+            val top = bottom - facePx
+            out += PlacedControl("1", rect(rowLeft, top, facePx))
+            out += PlacedControl("2", rect(rowLeft + facePx + gapPx, top, facePx))
+        }
+        PadLayout.TWO_DIAGONAL -> {
+            // Game Gear: 1 lower-left, 2 upper-right.
+            val clusterW = 2 * facePx + gapPx
+            val clusterLeft = viewW - padPx - clusterW
+            val oneTop = bottom - facePx
+            val twoTop = bottom - 2 * facePx - gapPx
+            out += PlacedControl("1", rect(clusterLeft, oneTop, facePx))
+            out += PlacedControl("2", rect(clusterLeft + facePx + gapPx, twoTop, facePx))
+            // Start small, above Button 2.
+            pad.start?.let {
+                out += PlacedControl(
+                    "start",
+                    rect(
+                        clusterLeft + facePx + gapPx + (facePx - smallPx) / 2,
+                        twoTop - gapPx - smallPx, smallPx,
+                    ),
+                )
+            }
         }
     }
     return out
