@@ -47,6 +47,12 @@ dependencies {
     // No Material 3 dependency: ArcadiaUI (Phase 1.5) is built from
     // BasicText + foundation primitives only, so no M3 colour or
     // typography can leak onto a screen. Do not re-add it for UI.
+    // foundation + animation are direct dependencies on purpose:
+    // they used to arrive transitively via material3, and removing
+    // it silently dropped them from the classpath (CI caught this
+    // as unresolved foundation/animation references in 0.1.5).
+    implementation("androidx.compose.foundation:foundation")
+    implementation("androidx.compose.animation:animation")
     implementation("androidx.documentfile:documentfile:1.0.1")
 
     // Startup-path gate (Robolectric): the gate exists because green
