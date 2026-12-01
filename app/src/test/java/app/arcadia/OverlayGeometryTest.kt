@@ -66,13 +66,13 @@ class OverlayGeometryTest {
     fun everyConsoleClearsTheFractionalFrame() {
         // Fractional fit draws wider, so the pillars shrink —
         // the controls must still clear the frame.
-        for ((pad, fw, fh) in listOf(
+        for ((pad, frame) in listOf(
             ControllerPad.GENESIS_SIX to (320 to 224),
             ControllerPad.MASTER_SYSTEM to (256 to 224),
             ControllerPad.GAME_GEAR to (160 to 144),
             ControllerPad.SG1000 to (256 to 192),
         )) {
-            assertClearOfPicture(pad, fw.first, fw.second, false)
+            assertClearOfPicture(pad, frame.first, frame.second, false)
         }
     }
 
