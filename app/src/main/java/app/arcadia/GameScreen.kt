@@ -93,10 +93,16 @@ fun GameScreen(entry: GameEntry, folderUri: Uri?, onQuit: () -> Unit) {
         if (paused) {
             paused = false
             s.paused = false
+            // v0.1.7: resume event — the v0.1.6 report had no
+            // pause/resume events at all.
+            DiagnosticsCapture.noteResume()
         } else {
             s.persistMemory()
             s.paused = true
             paused = true
+            // v0.1.7: pause event — explains the frame gap in
+            // the capture without Robert's word.
+            DiagnosticsCapture.notePause()
         }
     }
 
@@ -164,6 +170,9 @@ fun GameScreen(entry: GameEntry, folderUri: Uri?, onQuit: () -> Unit) {
                 onResume = {
                     paused = false
                     session?.paused = false
+                    // v0.1.7: resume event (the pause menu's own
+                    // resume path, alongside the Back handler's).
+                    DiagnosticsCapture.noteResume()
                 },
                 onQuit = onQuit,
             )

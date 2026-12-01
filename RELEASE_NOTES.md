@@ -1,52 +1,59 @@
-# Arcadia 0.1.6 — In-app diagnostics capture
+# Arcadia 0.1.7 — Content-probe diagnostics
 
-The black-screen / no-audio wedge needs the ArcadiaSession frame
-log from t=0, but Android bug reports miss it (the log buffer
-holds only ~10 s and the report is taken minutes later), and
-Robert does not want to use bug reports or adb at all. So the
-app now captures its own diagnostics, on demand, before launch.
+The v0.1.6 diagnostics report proved the core produces 99 new
+320x224 frames at ~60 fps and drains 145,716 audio samples while
+the screen stays black and nothing is heard — but it logged
+frame SIZE, not frame CONTENT. This build adds the probes that
+separate the two remaining branches:
 
-## New — diagnostics capture (v0.1.6)
+- **Branch A (more likely):** the pixels and the audio samples
+  are all ZERO — the emulated machine never boots (VDP display
+  never enabled, sound chips never programmed), while retro_run
+  returns normally.
+- **Branch B:** the pixels/audio are NON-zero — the core is fine
+  and the fault is downstream (GameView not drawing and/or
+  AudioTrack not actually playing).
 
-- **Start before you play.** Settings → Diagnostics → "Start
-  diagnostics capture", or "Start diagnostics capture" on the
-  game page, right next to Play. It arms the capture; the next
-  game launch records from t=0. Default off — nothing is
-  recorded unless it is started deliberately.
-- **The app's own log sink, not a logcat read.** Android does
-  not grant READ_LOGS to third-party apps, so reading logcat
-  would not work. The same events that go to logcat are written
-  as they happen to an in-memory ring buffer and a live file
-  under the app's cache, flushed on every line — so the capture
-  survives even if the game wedges or the app is killed.
-- **What it records.** The load line (staged ROM size + SHA-256,
-  core version), every retro_run() return (frame count + wall
-  time + new-frame flag), slow-frame warnings, the AudioTrack
-  state (created / started, sample rate, channels, samples
-  written), and the quit / shutdown lines — including the
-  LEAKING-the-core line if it fires.
-- **Capturing indicator.** While a capture runs, a small
-  "● Capturing diagnostics" blade sits at the top edge during
-  play. Nothing else changes in play: no extra work per frame
-  beyond the logging already present.
-- **Stop & export.** Pause menu → "Stop & export report", or
-  Settings → Diagnostics → "Export report to Downloads". One
-  plain-text file, `arcadia-diagnostics-YYYYMMDD-HHMMSS.txt`,
-  in Downloads: app version, core version + SHA pin, device
-  model + Android version, game, staged ROM size + SHA,
-  AudioTrack state, frame count / last frame, and the captured
-  event log with timestamps. "Share report" opens the Android
-  share sheet. Readable without adb and without a bug report.
+This is a DIAGNOSTIC build, not a fix build. Nothing about
+gameplay, the core, or the audio/display paths changed — only
+what the capture records.
+
+## New — content probes (v0.1.7)
+
+- **Per-frame pixel stats.** Frame 1 and every 30th frame: mean
+  and max brightness (0–255) of the frame buffer, logged and
+  carried in the report header. All-zero on every probed frame
+  is Branch A; non-zero is Branch B.
+- **Per-batch audio stats.** Max |sample| and non-zero count of
+  each audio batch, plus the AudioTrack.write() return value and
+  playState at write time — both were ignored/assumed in v0.1.6.
+  Logged on the 1st batch and every 30th (~1.4 s apart); the
+  latest batch is always in the report header.
+- **GameView draw proof.** An onDraw call counter and the view's
+  measured width/height — logged once at the first draw and
+  carried in the report header. draws=0 with frames produced
+  means the view never drew; draws>0 with a black screen means
+  it drew black.
+- **Pause/resume events.** The v0.1.6 report had no pause event,
+  so its 15 s gap after frame 99 needed Robert's word to explain
+  (he had paused). The gap now explains itself in the log.
+
+The capture stays cheap and default-off: the probes run only
+while a capture is armed/capturing, the pixel pass runs on ~1 in
+30 frames, the audio stats on ~1 in 30 batches, and the draw
+counter is volatile writes only. Same plain-text report to
+Downloads (`arcadia-diagnostics-YYYYMMDD-HHMMSS.txt`) with the
+share sheet, same use: Start diagnostics capture before Play,
+play until the black screen shows, pause, Stop & export report.
 
 ## Fixed
 
-- Nothing about gameplay changed in this build: same Genesis
-  Plus GX core, same staging, same Velocity Blue UI, same
-  v0.1.2 fold-in fixes (single shared GameView, status-bar
-  insets, quit-crash leak-instead-of-dlclose, retro_run
-  instrumentation). The session's log calls now go through the
-  diagnostics sink so logcat and the capture carry the same
-  lines — there is no second logging path.
+Nothing about gameplay changed in this build: same Genesis Plus
+GX core, same staging, same Velocity Blue UI, same v0.1.2 fold-in
+fixes (single shared GameView, status-bar insets, quit-crash
+leak-instead-of-dlclose, retro_run instrumentation), same v0.1.6
+diagnostics capture. The audio write itself is unchanged — only
+its return value is now recorded.
 
 ## Unchanged behaviour
 
@@ -61,14 +68,16 @@ app now captures its own diagnostics, on demand, before launch.
 
 Onboarding, full BIOS importer, box art, themes, per-console
 overlays, haptics, CRT shaders, BlastEm toggle, UI polish
-beyond this feature. Saturn, Dreamcast and 32X are out.
+beyond this feature. Saturn, Dreamcast and 32X are out. No fix
+for the black screen itself — that waits on what this build's
+capture shows.
 
 ## Notes
 
 - Free and open source (GPL-3.0 frontend; Genesis Plus GX under its
   own non-commercial licence; Barlow under OFL-1.1). Unofficial —
   not affiliated with or endorsed by Sega.
-- How to use it next time the screen goes black: start the
-  capture, play the game, pause, "Stop & export report", and
-  share the file from Downloads. The report shows exactly where
-  the frames stopped.
+- How to use it: start the capture, play the game, pause,
+  "Stop & export report", and share the file from Downloads. The
+  report header now carries the verdict at a glance: pixel stats,
+  audio batch stats, and GameView draws.

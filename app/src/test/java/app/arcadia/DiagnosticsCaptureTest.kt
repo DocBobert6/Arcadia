@@ -20,6 +20,8 @@ import org.robolectric.annotation.Config
  * survives a kill), caps the ring, freezes on stop, and builds
  * a report carrying the app/core/device facts, the staged ROM
  * size + SHA, the audio state and the frame count.
+ * v0.1.7 content probes: pixel stats, audio batch stats,
+ * GameView draw proof, and pause/resume events.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
@@ -83,7 +85,7 @@ class DiagnosticsCaptureTest {
 
         val report = DiagnosticsCapture.buildReport(context)
         assertTrue(report.contains("ARCADIA DIAGNOSTICS REPORT"))
-        assertTrue(report.contains("0.1.6"))
+        assertTrue(report.contains("0.1.7"))
         assertTrue(report.contains(CoreOptions.CORE_SO_SHA256))
         assertTrue(report.contains("Genesis Plus GX"))
         assertTrue(report.contains("Sonic The Hedgehog 2"))
@@ -158,5 +160,91 @@ class DiagnosticsCaptureTest {
         assertTrue(report.contains("leakedCore=true"))
         assertTrue(report.contains("LEAKING the core"))
         assertTrue(report.contains("lastFrame=30"))
+    }
+
+    // v0.1.7 content probes.
+
+    @Test
+    fun pixelStatsSeparateZeroFramesFromRealOnes() {
+        DiagnosticsCapture.startCapture(context)
+        DiagnosticsCapture.beginSession(entry(), stagedFile(), "deadbeef")
+        // Branch A shape: every probed frame all-zero.
+        DiagnosticsCapture.notePixelStats(1, 0, 0)
+        DiagnosticsCapture.notePixelStats(30, 0, 0)
+        // Branch B shape: a later probe with real content.
+        DiagnosticsCapture.notePixelStats(60, 128, 255)
+        val report = DiagnosticsCapture.buildReport(context)
+        assertTrue(report.contains("frame=1 pixel mean=0 max=0"))
+        assertTrue(report.contains("frame=30 pixel mean=0 max=0"))
+        assertTrue(report.contains("frame=60 pixel mean=128 max=255"))
+        assertTrue(report.contains("first frame=1 mean=0 max=0"))
+        assertTrue(report.contains("last probed frame=60 mean=128 max=255"))
+        DiagnosticsCapture.endSession(60, false)
+    }
+
+    @Test
+    fun audioBatchStatsRecordWriteReturnAndPlayState() {
+        DiagnosticsCapture.startCapture(context)
+        DiagnosticsCapture.beginSession(entry(), stagedFile(), "deadbeef")
+        // Silent batch that still wrote fine: maxAbs 0, write 512.
+        DiagnosticsCapture.noteAudioBatch(0, 0, 512, "playing")
+        // Real audio: non-zero samples, max |sample| seen.
+        DiagnosticsCapture.noteAudioBatch(12345, 400, 512, "playing")
+        val report = DiagnosticsCapture.buildReport(context)
+        assertTrue(report.contains("audio batch=1 maxAbs=0 nonZero=0 write=512 playState=playing"))
+        assertTrue(report.contains("count=2 maxAbsSeen=12345"))
+        assertTrue(report.contains("last maxAbs=12345 nonZero=400 write=512 playState=playing"))
+        DiagnosticsCapture.endSession(0, false)
+    }
+
+    @Test
+    fun audioBatchLogStaysSparse() {
+        DiagnosticsCapture.startCapture(context)
+        DiagnosticsCapture.beginSession(entry(), stagedFile(), "deadbeef")
+        for (i in 1..29) DiagnosticsCapture.noteAudioBatch(100, 10, 512, "playing")
+        // Batches 2..29 log nothing; batch 30 logs again.
+        DiagnosticsCapture.noteAudioBatch(100, 10, 512, "playing")
+        val report = DiagnosticsCapture.buildReport(context)
+        assertTrue(report.contains("audio batch=1 maxAbs=100"))
+        assertTrue(report.contains("audio batch=30 maxAbs=100"))
+        assertFalse(report.contains("audio batch=2 "))
+        assertFalse(report.contains("audio batch=29 "))
+        assertTrue(report.contains("count=30 maxAbsSeen=100"))
+        DiagnosticsCapture.endSession(0, false)
+    }
+
+    @Test
+    fun drawProofRecordsFirstDrawAndCount() {
+        DiagnosticsCapture.startCapture(context)
+        DiagnosticsCapture.beginSession(entry(), stagedFile(), "deadbeef")
+        DiagnosticsCapture.noteDraw(1280, 896, 1)
+        DiagnosticsCapture.noteDraw(1280, 896, 2)
+        val report = DiagnosticsCapture.buildReport(context)
+        assertTrue(report.contains("gameview first onDraw 1280x896"))
+        assertTrue(report.contains("GameView: draws=2 size=1280x896"))
+        DiagnosticsCapture.endSession(0, false)
+    }
+
+    @Test
+    fun pauseAndResumeEventsExplainTheGap() {
+        DiagnosticsCapture.startCapture(context)
+        DiagnosticsCapture.beginSession(entry(), stagedFile(), "deadbeef")
+        DiagnosticsCapture.noteFrame(99)
+        DiagnosticsCapture.notePause()
+        DiagnosticsCapture.noteResume()
+        val report = DiagnosticsCapture.buildReport(context)
+        assertTrue(report.contains("paused at frame=99"))
+        assertTrue(report.contains("resumed at frame=99"))
+        DiagnosticsCapture.endSession(99, false)
+    }
+
+    @Test
+    fun probesAreSilentBeforeArming() {
+        DiagnosticsCapture.notePixelStats(1, 128, 255)
+        DiagnosticsCapture.noteAudioBatch(12345, 400, 512, "playing")
+        DiagnosticsCapture.notePause()
+        assertEquals(0, DiagnosticsCapture.eventCount)
+        assertEquals(0, DiagnosticsCapture.audioBatches)
+        assertEquals(0, DiagnosticsCapture.lastPixelFrame)
     }
 }

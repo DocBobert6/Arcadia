@@ -282,8 +282,8 @@ jobs:
           AAPT=$(ls "$ANDROID_HOME/build-tools/"*/aapt2 | sort -V | tail -1)
           BADGING=$("$AAPT" dump badging "$APK" | head -1)
           echo "$BADGING"
-          echo "$BADGING" | grep -q "name='app.arcadia' versionCode='5' versionName='0.1.6'" || {
-            echo "APK is not app.arcadia 0.1.6/code 5: $BADGING"
+          echo "$BADGING" | grep -q "name='app.arcadia' versionCode='6' versionName='0.1.7'" || {
+            echo "APK is not app.arcadia 0.1.7/code 6: $BADGING"
             exit 1
           }
 
@@ -355,7 +355,7 @@ jobs:
             echo ""
             echo "- Tag $TAG, commit $GITHUB_SHA; workflow run $GITHUB_RUN_ID."
             echo "- Debug-signed APK (CI debug key): $APK, $SIZE bytes, SHA-256: \`$SHA256\`."
-            echo "- Verified by the build job: dex register guard, manifest-to-dex resolution, landscape lock, package app.arcadia 0.1.6 / code 5, core-load gates (extractNativeLibs=true, core in APK under a lib-prefixed name, absolute-path dlopen in bridge, no unprefixed .so under lib/)."
+            echo "- Verified by the build job: dex register guard, manifest-to-dex resolution, landscape lock, package app.arcadia 0.1.7 / code 6, core-load gates (extractNativeLibs=true, core in APK under a lib-prefixed name, absolute-path dlopen in bridge, no unprefixed .so under lib/)."
           } > release-notes-final.md
           if gh release view "$TAG" >/dev/null 2>&1; then
             echo "release $TAG already exists — refreshing its notes and uploading the asset"

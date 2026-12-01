@@ -93,7 +93,7 @@ fun SettingsScreen(onBack: () -> Unit, onSearch: () -> Unit) {
             SettingsHeading("About")
             StripedRow {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    ArcadiaHeadline("Arcadia 0.1.6", ArcadiaTokens.InkNavy, 20)
+                    ArcadiaHeadline("Arcadia 0.1.7", ArcadiaTokens.InkNavy, 20)
                     ArcadiaBody(
                         "Arcadia is unofficial and is not affiliated with or endorsed by Sega. " +
                             "Sega, Genesis, Mega Drive, Master System, Game Gear, Sega CD and " +

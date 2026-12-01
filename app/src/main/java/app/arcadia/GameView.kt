@@ -26,6 +26,10 @@ class GameView @JvmOverloads constructor(
     private val src = Rect()
     private val dst = Rect()
 
+    /** v0.1.7 draw proof: onDraw call count, reported to the
+     *  diagnostics capture with the view's measured size. */
+    private var draws = 0
+
     @Synchronized
     fun setFrame(pixels: IntArray, w: Int, h: Int) {
         if (w <= 0 || h <= 0) return
@@ -41,6 +45,12 @@ class GameView @JvmOverloads constructor(
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
+        // v0.1.7: draw proof for the diagnostics capture — the
+        // count and size land in the report header, and the first
+        // draw logs once. Volatile writes only; no work per draw
+        // beyond the counter.
+        draws++
+        DiagnosticsCapture.noteDraw(width, height, draws)
         canvas.drawColor(Color.BLACK)
         val bmp = bitmap ?: return
         if (frameW == 0 || frameH == 0) return

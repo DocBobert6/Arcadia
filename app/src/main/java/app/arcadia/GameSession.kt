@@ -122,6 +122,35 @@ class GameSession(
                     val w = packed ushr 16
                     val h = packed and 0xFFFF
                     view.setFrame(pixels, w, h)
+                    // v0.1.7 content probe: the v0.1.6 report
+                    // logged frame SIZE but not frame CONTENT, so
+                    // it could not tell a never-booted core
+                    // (all-zero pixels) from a downstream display
+                    // fault. Probe frame 1 and every 30th frame:
+                    // one pass over the buffer, mean/max
+                    // brightness (0-255, mean of R+G+B per pixel).
+                    // Capture-gated — zero cost when the capture
+                    // is off.
+                    if (DiagnosticsCapture.isCapturing &&
+                        (frameCount == 1 || frameCount % 30 == 0)
+                    ) {
+                        var sum = 0L
+                        var max = 0
+                        val count = w * h
+                        for (i in 0 until count) {
+                            val p = pixels[i]
+                            val b = (
+                                ((p ushr 16) and 0xFF) +
+                                    ((p ushr 8) and 0xFF) +
+                                    (p and 0xFF)
+                                ) / 3
+                            sum += b
+                            if (b > max) max = b
+                        }
+                        DiagnosticsCapture.notePixelStats(
+                            frameCount, (sum / count).toInt(), max,
+                        )
+                    }
                     DiagnosticsCapture.logD(
                         "frame=$frameCount retro_run returned " +
                             "t=${SystemClock.elapsedRealtime()} new-frame ${w}x$h",
@@ -196,7 +225,36 @@ class GameSession(
                 val n = try { Bridge.nativeReadAudio(audioBuf, audioBuf.size) } catch (_: Throwable) { 0 }
                 if (n > 0) {
                     DiagnosticsCapture.noteAudioSamples(n)
-                    try { track.write(audioBuf, 0, n) } catch (_: Exception) { /* audio is best-effort */ }
+                    // v0.1.7 content probe: max |sample| and
+                    // non-zero count of this batch, the write()
+                    // return, and playState at write time. The
+                    // write itself is unchanged — its return was
+                    // ignored in v0.1.6 and the track state was
+                    // assumed; now both are recorded. Stats are
+                    // computed only while capturing, so the audio
+                    // path is untouched when the capture is off.
+                    var maxAbs = 0
+                    var nonZero = 0
+                    if (DiagnosticsCapture.isCapturing) {
+                        for (i in 0 until n) {
+                            val s = audioBuf[i].toInt()
+                            val a = if (s < 0) -s else s
+                            if (a > maxAbs) maxAbs = a
+                            if (s != 0) nonZero++
+                        }
+                    }
+                    val written = try { track.write(audioBuf, 0, n) } catch (_: Exception) { -1 }
+                    if (DiagnosticsCapture.isCapturing) {
+                        val playState = when (track.playState) {
+                            AudioTrack.PLAYSTATE_PLAYING -> "playing"
+                            AudioTrack.PLAYSTATE_PAUSED -> "paused"
+                            AudioTrack.PLAYSTATE_STOPPED -> "stopped"
+                            else -> "unknown"
+                        }
+                        DiagnosticsCapture.noteAudioBatch(
+                            maxAbs, nonZero, written, playState,
+                        )
+                    }
                 } else {
                     try { Thread.sleep(5) } catch (_: InterruptedException) { break }
                 }

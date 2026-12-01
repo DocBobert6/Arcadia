@@ -15,7 +15,7 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * In-app diagnostics capture (v0.1.6).
+ * In-app diagnostics capture (v0.1.6; content probes added in v0.1.7).
  *
  * The black-screen / no-audio wedge needs the ArcadiaSession frame
  * log from t=0, but Android bug reports miss it (the log buffer
@@ -43,6 +43,20 @@ import java.util.Locale
  * logging already present (one volatile read per log call, one
  * file append per line, only while capturing), no UI overlay
  * during play except a small "capturing" indicator.
+ *
+ * v0.1.7 content probes (the v0.1.6 report proved the core
+ * produces 99 new 320x224 frames and drains 145,716 audio
+ * samples while the screen stays black and nothing is heard —
+ * but it logged frame SIZE, not frame CONTENT, so it could not
+ * tell a never-booted core (all-zero pixels/samples) from a
+ * downstream display/audio fault). The probes are cheap and
+ * capture-gated, so they cost nothing when the capture is off:
+ * pixel stats on frame 1 and every 30th frame, audio batch
+ * stats (max |sample|, non-zero count, write() return,
+ * playState) on the 1st and every 30th batch, a GameView
+ * onDraw counter + measured size, and pause/resume events
+ * (their absence is why the v0.1.6 report's 15 s gap needed
+ * Robert's word to explain).
  */
 object DiagnosticsCapture {
 
@@ -110,6 +124,55 @@ object DiagnosticsCapture {
     @Volatile var audioSamplesWritten: Long = 0
         private set
 
+    /** v0.1.7 content probes — pixel stats. Mean/max brightness
+     *  (0-255, mean of R+G+B per pixel) of the probed frames.
+     *  All-zero on every probed frame means the emulated machine
+     *  never booted (Branch A); non-zero means the core draws and
+     *  the fault is downstream (Branch B). */
+    @Volatile var firstPixelFrame = 0
+        private set
+    @Volatile var firstPixelMean = -1
+        private set
+    @Volatile var firstPixelMax = -1
+        private set
+    @Volatile var lastPixelFrame = 0
+        private set
+    @Volatile var lastPixelMean = -1
+        private set
+    @Volatile var lastPixelMax = -1
+        private set
+
+    /** v0.1.7 content probes — audio batch stats. */
+    @Volatile var audioBatches: Long = 0
+        private set
+    @Volatile var audioMaxAbsSeen = 0
+        private set
+    @Volatile var lastAudioMaxAbs = -1
+        private set
+    @Volatile var lastAudioNonZero = -1
+        private set
+    /** AudioTrack.write() return of the last batch (-1 = the
+     *  write threw; negative otherwise is AudioTrack's own
+     *  error code). v0.1.6 ignored this return entirely. */
+    @Volatile var lastAudioWrite = 0
+        private set
+    /** AudioTrack.playState at the last write ("playing" /
+     *  "paused" / "stopped" / "unknown"). v0.1.6 assumed the
+     *  track was playing without checking. */
+    @Volatile var lastAudioPlayState = ""
+        private set
+
+    /** v0.1.7 content probes — GameView draw proof. onDraw call
+     *  count and the view's measured size at the last draw.
+     *  draws=0 with 99 frames produced means the view never
+     *  drew; draws>0 with a black screen means it drew black. */
+    @Volatile var viewDraws = 0
+        private set
+    @Volatile var viewWidth = 0
+        private set
+    @Volatile var viewHeight = 0
+        private set
+
     /** The last exported report, for Share. */
     @Volatile var lastExportUri: Uri? = null
         private set
@@ -139,6 +202,21 @@ object DiagnosticsCapture {
             audioSampleRate = 0
             audioChannels = ""
             audioSamplesWritten = 0
+            firstPixelFrame = 0
+            firstPixelMean = -1
+            firstPixelMax = -1
+            lastPixelFrame = 0
+            lastPixelMean = -1
+            lastPixelMax = -1
+            audioBatches = 0
+            audioMaxAbsSeen = 0
+            lastAudioMaxAbs = -1
+            lastAudioNonZero = -1
+            lastAudioWrite = 0
+            lastAudioPlayState = ""
+            viewDraws = 0
+            viewWidth = 0
+            viewHeight = 0
             lastExportUri = null
             lastExportName = null
             try {
@@ -221,6 +299,68 @@ object DiagnosticsCapture {
         if (isCapturing) audioSamplesWritten += n
     }
 
+    /** v0.1.7: per-frame pixel stats, probed by the session on
+     *  frame 1 and every 30th frame (cheap: one pass over the
+     *  320x224 buffer, ~30x a second at most — and only while
+     *  capturing). Logs one line per probe and keeps the first
+     *  and latest probe for the report header. */
+    fun notePixelStats(frame: Int, mean: Int, max: Int) {
+        if (!isCapturing) return
+        if (firstPixelFrame == 0) {
+            firstPixelFrame = frame
+            firstPixelMean = mean
+            firstPixelMax = max
+        }
+        lastPixelFrame = frame
+        lastPixelMean = mean
+        lastPixelMax = max
+        appendLine("frame=$frame pixel mean=$mean max=$max")
+    }
+
+    /** v0.1.7: per-batch audio stats from the audio thread:
+     *  max |sample| and non-zero count of the batch just read,
+     *  the AudioTrack.write() return, and playState at write
+     *  time. The session computes these only while capturing, so
+     *  the audio path is untouched when the capture is off.
+     *  Logged on the 1st batch and every 30th (~1.4 s apart) so
+     *  the ring is not flooded; the latest batch is always kept
+     *  for the report header. */
+    fun noteAudioBatch(maxAbs: Int, nonZero: Int, writeResult: Int, playState: String) {
+        if (!isCapturing) return
+        audioBatches++
+        if (maxAbs > audioMaxAbsSeen) audioMaxAbsSeen = maxAbs
+        lastAudioMaxAbs = maxAbs
+        lastAudioNonZero = nonZero
+        lastAudioWrite = writeResult
+        lastAudioPlayState = playState
+        if (audioBatches == 1L || audioBatches % 30L == 0L) {
+            appendLine(
+                "audio batch=$audioBatches maxAbs=$maxAbs nonZero=$nonZero " +
+                    "write=$writeResult playState=$playState",
+            )
+        }
+    }
+
+    /** v0.1.7: GameView draw proof, called from onDraw on every
+     *  draw (volatile writes only — no log line per draw). The
+     *  first draw logs once, so the report shows the view's size
+     *  at load; the count and size are also in the report
+     *  header at export time. */
+    fun noteDraw(w: Int, h: Int, draws: Int) {
+        viewWidth = w
+        viewHeight = h
+        viewDraws = draws
+        if (draws == 1) logI("gameview first onDraw ${w}x$h")
+    }
+
+    /** v0.1.7: pause/resume events. The v0.1.6 report had no
+     *  pause event at all, so its 15 s gap after frame 99 needed
+     *  Robert's word to explain (he had paused). Now the gap
+     *  explains itself in the log. */
+    fun notePause() = logI("paused at frame=$lastFrame")
+
+    fun noteResume() = logI("resumed at frame=$lastFrame")
+
     /** Session ended (quit or load failure): close the capture,
      *  keeping the buffer and live file for export. */
     fun endSession(frameCount: Int, leakedCore: Boolean) {
@@ -296,6 +436,21 @@ object DiagnosticsCapture {
         audioSampleRate = 0
         audioChannels = ""
         audioSamplesWritten = 0
+        firstPixelFrame = 0
+        firstPixelMean = -1
+        firstPixelMax = -1
+        lastPixelFrame = 0
+        lastPixelMean = -1
+        lastPixelMax = -1
+        audioBatches = 0
+        audioMaxAbsSeen = 0
+        lastAudioMaxAbs = -1
+        lastAudioNonZero = -1
+        lastAudioWrite = 0
+        lastAudioPlayState = ""
+        viewDraws = 0
+        viewWidth = 0
+        viewHeight = 0
         lastExportUri = null
         lastExportName = null
         isCapturing = false
@@ -341,6 +496,25 @@ object DiagnosticsCapture {
                 "sampleRate=$audioSampleRate channels=$audioChannels " +
                 "samplesWritten=$audioSamplesWritten",
         )
+        // v0.1.7 content probes: the header carries the verdict
+        // at a glance, so Robert (and the next diagnosis) need
+        // not grep the event log. All-zero pixels AND all-zero
+        // samples = Branch A (core never booted); non-zero =
+        // Branch B (downstream fault).
+        sb.appendLine(
+            if (lastPixelFrame > 0) {
+                "Pixel stats: first frame=$firstPixelFrame mean=$firstPixelMean max=$firstPixelMax | " +
+                    "last probed frame=$lastPixelFrame mean=$lastPixelMean max=$lastPixelMax"
+            } else {
+                "Pixel stats: no frames probed"
+            },
+        )
+        sb.appendLine(
+            "Audio batches: count=$audioBatches maxAbsSeen=$audioMaxAbsSeen " +
+                "last maxAbs=$lastAudioMaxAbs nonZero=$lastAudioNonZero " +
+                "write=$lastAudioWrite playState=$lastAudioPlayState",
+        )
+        sb.appendLine("GameView: draws=$viewDraws size=${viewWidth}x$viewHeight")
         sb.appendLine("Frames: lastFrame=$lastFrame")
         val buffered = synchronized(lock) { lines.toList() }
         val dropped = synchronized(lock) { droppedLines }
