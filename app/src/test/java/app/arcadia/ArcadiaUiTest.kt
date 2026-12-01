@@ -1,6 +1,6 @@
 package app.arcadia
 
-import androidx.compose.foundation.shape.GenericShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
@@ -75,8 +75,9 @@ class ArcadiaUiTest {
 
     @Test
     fun bladeShapeIsAClipCutNotARoundedRectangle() {
-        assertTrue(ArcadiaBladeShape is GenericShape)
-        assertTrue(ArcadiaBladeShapeMirrored is GenericShape)
+        assertTrue(ArcadiaBladeShape is BladeShape)
+        assertTrue(ArcadiaBladeShapeMirrored is BladeShape)
+        assertTrue(ArcadiaBladeShape !is RoundedCornerShape)
         assertEquals(14, BladeCut.value.toInt())
         assertEquals(180, ArcadiaMotion.WIPE_MS)
     }

@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -25,6 +24,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
@@ -32,7 +34,9 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -193,29 +197,45 @@ val BladeCut: Dp = 14.dp
  * A parallelogram blade: the top-left and bottom-right corners are
  * clipped at 45 degrees. This is Arcadia's only card shape — there
  * are no rounded rectangles anywhere in the UI.
+ *
+ * Implemented as a custom Shape (not GenericShape) because the
+ * 45-degree cut is a dp value and only createOutline receives a
+ * Density to resolve it — GenericShape's builder has no Density
+ * receiver, so Dp.toPx() does not resolve there.
  */
-val ArcadiaBladeShape = GenericShape { size, _ ->
-    val c = BladeCut.toPx()
-    moveTo(0f, c)
-    lineTo(c, 0f)
-    lineTo(size.width, 0f)
-    lineTo(size.width, size.height - c)
-    lineTo(size.width - c, size.height)
-    lineTo(0f, size.height)
-    close()
+class BladeShape(private val cut: Dp, private val mirrored: Boolean) : Shape {
+    override fun createOutline(
+        size: Size,
+        layoutDirection: LayoutDirection,
+        density: Density,
+    ): Outline {
+        val c = with(density) { cut.toPx() }
+        val path = Path().apply {
+            if (!mirrored) {
+                moveTo(0f, c)
+                lineTo(c, 0f)
+                lineTo(size.width, 0f)
+                lineTo(size.width, size.height - c)
+                lineTo(size.width - c, size.height)
+                lineTo(0f, size.height)
+            } else {
+                moveTo(0f, 0f)
+                lineTo(size.width - c, 0f)
+                lineTo(size.width, c)
+                lineTo(size.width, size.height)
+                lineTo(c, size.height)
+                lineTo(0f, size.height - c)
+            }
+            close()
+        }
+        return Outline.Generic(path)
+    }
 }
 
+val ArcadiaBladeShape: Shape = BladeShape(BladeCut, mirrored = false)
+
 /** The mirrored blade: cuts at top-right and bottom-left. */
-val ArcadiaBladeShapeMirrored = GenericShape { size, _ ->
-    val c = BladeCut.toPx()
-    moveTo(0f, 0f)
-    lineTo(size.width - c, 0f)
-    lineTo(size.width, c)
-    lineTo(size.width, size.height)
-    lineTo(c, size.height)
-    lineTo(0f, size.height - c)
-    close()
-}
+val ArcadiaBladeShapeMirrored: Shape = BladeShape(BladeCut, mirrored = true)
 
 // ---------------------------------------------------------------- motion
 
