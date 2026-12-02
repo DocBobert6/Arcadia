@@ -4,65 +4,66 @@ import kotlin.math.roundToInt
 
 /**
  * The overlay editor model (Phase 3, v0.3.1): free drag of every
- * control on a simulated game page, plus resize (scale) and
- * opacity, per console — with a per-game override (see
+ * control on the game page, plus resize (scale) and opacity, per
+ * console — with a per-game override (see
  * AppSettings.effectiveOverlayLayout). The D-pad moves as one
  * cluster; each action button drags on its own.
  *
- * The clamps are not arbitrary: at the audit geometry
- * (2424x1080, density 2.625) the worst corner of every range
- * still keeps every button clear of the game picture and on
- * screen — [OverlayLayoutTest] proves the four corners, so the
- * editor cannot push a button onto the picture or off the
- * edge, whatever the user drags. The ranges were derived from
- * that geometry: the D-pad's right edge sits 225px left of the
- * frame at 56dp, so the D-pad may move +64dp right and still
- * clear; the 2-button clusters sit 181px right of the frame at
- * the largest scale (1.15x), so they may move -60dp left. The
- * Genesis rows are three wide, so their face buttons are 0.8x
- * and their leftward range is -20dp instead — at 1.15x the row
- * sits 93px right of the picture and -20dp still clears it by
- * 41px (see ControllerPad). The pad-aware ranges live in
- * [clamped] / [totalOffset], which take the pad; without a pad
- * the global ranges apply.
+ * v0.3.3 (parity D-5): buttons can go ANYWHERE, even over the
+ * game picture — the old "never cover the centre" clamps are
+ * gone. The ranges below now bound only the SCREEN: at the
+ * audit geometry (2424x1080, density 2.625) the worst corner
+ * of every range still keeps every button fully on screen —
+ * [OverlayLayoutTest] proves the four corners — whatever the
+ * user drags, at either scale extreme. The ranges were derived
+ * from that geometry: the D-pad's left edge sits at 12dp, so
+ * it may move -12dp left; its right edge at scale 1.15 sits
+ * 770dp from the right edge; the action clusters sit 12dp
+ * from the right edge, so they may move +12dp right and
+ * -730dp left (the widest cluster at the largest scale still
+ * clears the left edge by 29px); the tallest top control
+ * (Game Gear Start at scale 1.15) sits 216dp from the top,
+ * so -200dp up still clears it; the bottom row sits 12dp
+ * from the bottom edge, so +12dp down. The pad-aware ranges
+ * are gone with the picture clamps — one range for every pad.
+ * v0.3.3 (parity D-9): opacity is ONE whole-layout value,
+ * 0–100 in steps of 5 (the editor's stepper); the per-control
+ * opacity overrides are gone. At 0 the overlay is invisible
+ * AND untouchable (Atomic's rule) — play skips the pad
+ * entirely. Old stored layouts with "op:" entries still
+ * parse: the entries are ignored, never a crash.
  * v0.3.1: per-control offsets are clamped so the TOTAL offset
  * (cluster + control) never exceeds those ranges — the same
- * proof covers free drag. Proof scope: the integer-scaled
- * reference image (the default). With integer scaling off the
- * picture draws wider and the pillars shrink, so the extreme
- * editor corners can touch the picture's edge there — the
- * buttons still stay on screen, and the default layout clears
- * in both modes.
+ * proof covers free drag. Proof scope: the audit geometry.
  */
 /**
  * Per-control free offsets (v0.3.1): the editor drags each
- * control on the simulated game page, so every control id
+ * control on the game page, so every control id
  * ("dpad", "a", "b", "c", "x", "y", "z", "mode", "start", "1",
  * "2") carries its own dp offset on top of its cluster offset.
  * The D-pad moves as one cluster — it is one physical control.
  *
  * The TOTAL offset (cluster + control) is what the clamps
- * bound: a control offset may never push its control past the
- * cluster range the worst-corner proof covers, so the proof in
+ * bound: a control offset may never push its control past
+ * the range the worst-corner proof covers, so the proof in
  * [OverlayLayoutTest] still holds with per-control drag.
  */
 data class ControlOffset(val dxDp: Int = 0, val dyDp: Int = 0)
 
 /**
- * Per-control size and opacity (v0.3.2): the editor edits one
- * control, a pair, or a whole group (e.g. all the action
- * buttons) — and a selection's resize / fade must apply to
- * that selection only, not to the whole overlay. So each
- * control id may carry its own size multiplier (1.0 = the
- * layout's global scale) and its own absolute opacity
- * (absent = the layout's global opacity). Both are overrides:
- * a stored 1.0 size or an opacity equal to the global one is
- * dropped, so an untouched control stores nothing.
+ * Per-control size (v0.3.2): the editor edits one control, a
+ * pair, or a whole group (e.g. all the action buttons) — and
+ * a selection's resize must apply to that selection only, not
+ * to the whole overlay. So each control id may carry its own
+ * size multiplier (1.0 = the layout's global scale). A stored
+ * 1.0 size is dropped, so an untouched control stores
+ * nothing. (Per-control opacity was removed in v0.3.3, D-9:
+ * opacity is whole-layout only now.)
  *
  * The clamp keeps the COMBINED size (global scale × the
  * control's own multiplier) inside [SCALE_MIN, SCALE_MAX] —
  * the range the worst-corner proof covers — so a per-control
- * resize can never push a button onto the picture, whatever
+ * resize can never push a button off the screen, whatever
  * the global scale is. Staying ON SCREEN is the renderer's
  * job, not this clamp's: centre growth at the screen edge
  * needs the view bounds ([editedOverlayRects] caps the
@@ -77,18 +78,18 @@ data class OverlayLayout(
     val opacity: Float = 1.0f,
     val controls: Map<String, ControlOffset> = emptyMap(),
     val sizes: Map<String, Float> = emptyMap(),
-    val opacities: Map<String, Float> = emptyMap(),
 ) {
     companion object {
         const val DPAD_DX_MIN = -12
-        const val DPAD_DX_MAX = 64
-        const val ACTION_DX_MIN = -60
+        const val DPAD_DX_MAX = 770
+        const val ACTION_DX_MIN = -730
         const val ACTION_DX_MAX = 12
-        const val DY_MIN = -96
-        const val DY_MAX = 8
+        const val DY_MIN = -200
+        const val DY_MAX = 12
         const val SCALE_MIN = 0.75f
         const val SCALE_MAX = 1.15f
-        const val OPACITY_MIN = 0.30f
+        /** v0.3.3 (D-9): 0 — invisible AND untouchable at 0. */
+        const val OPACITY_MIN = 0.0f
         const val OPACITY_MAX = 1.0f
         /**
          * The largest a single control's own size multiplier
@@ -108,11 +109,12 @@ data class OverlayLayout(
         /** Defensive parse of the stored layout string. The
          *  v0.3.0 form is "dx,dy,ax,ay,scale,opacity"; v0.3.1
          *  appends per-control offsets as ";id=dx,dy" entries;
-         *  v0.3.2 appends per-control sizes as ";sz:id=f" and
-         *  per-control opacities as ";op:id=f". Anything
-         *  malformed is the default layout, never a crash and
-         *  never a wild value; a malformed entry is dropped
-         *  and the rest still parse. */
+         *  v0.3.2 appends per-control sizes as ";sz:id=f".
+         *  v0.3.3 drops per-control opacities (";op:id=f"
+         *  entries are ignored when read, never written).
+         *  Anything malformed is the default layout, never a
+         *  crash and never a wild value; a malformed entry is
+         *  dropped and the rest still parse. */
         fun parse(raw: String?): OverlayLayout {
             if (raw.isNullOrBlank()) return DEFAULT
             return try {
@@ -121,7 +123,6 @@ data class OverlayLayout(
                 if (parts.size != 6) return DEFAULT
                 val controls = LinkedHashMap<String, ControlOffset>()
                 val sizes = LinkedHashMap<String, Float>()
-                val opacities = LinkedHashMap<String, Float>()
                 for (seg in segments.drop(1)) {
                     val kv = seg.split("=")
                     if (kv.size != 2) continue
@@ -134,9 +135,10 @@ data class OverlayLayout(
                             if (id.isNotEmpty()) sizes[id] = f
                         }
                         key.startsWith("op:") -> {
-                            val id = key.removePrefix("op:").trim()
-                            val f = value.toFloatOrNull() ?: continue
-                            if (id.isNotEmpty()) opacities[id] = f
+                            // v0.3.3: per-control opacity is
+                            // gone — an old stored entry is
+                            // ignored, never a crash.
+                            continue
                         }
                         else -> {
                             val id = key
@@ -157,7 +159,6 @@ data class OverlayLayout(
                     opacity = parts[5].trim().toFloat(),
                     controls = controls,
                     sizes = sizes,
-                    opacities = opacities,
                 ).clamped()
             } catch (_: Exception) {
                 DEFAULT
@@ -173,13 +174,15 @@ data class OverlayLayout(
      * offset plus its own free offset, each axis clamped to
      * the range the worst-corner proof covers — the D-pad
      * range for "dpad", the action range for every button.
-     * [pad] narrows the action range for the 3-wide Genesis
-     * rows (see ControllerPad); without it the global range
-     * applies.
+     * v0.3.3 (D-5): one range for every pad — the old
+     * Genesis narrowing is gone with the picture clamps.
+     * [pad] is kept so call sites need no change; it no
+     * longer narrows anything.
      */
     fun totalOffset(id: String, pad: ControllerPad? = null): ControlOffset {
+        // [pad] is kept so call sites need no change; it no
+        // longer narrows anything.
         val own = controlOffset(id)
-        val actionDxMin = pad?.actionDxMinDp ?: ACTION_DX_MIN
         return if (id == "dpad") {
             ControlOffset(
                 (dpadDxDp + own.dxDp).coerceIn(DPAD_DX_MIN, DPAD_DX_MAX),
@@ -187,7 +190,7 @@ data class OverlayLayout(
             )
         } else {
             ControlOffset(
-                (actionDxDp + own.dxDp).coerceIn(actionDxMin, ACTION_DX_MAX),
+                (actionDxDp + own.dxDp).coerceIn(ACTION_DX_MIN, ACTION_DX_MAX),
                 (actionDyDp + own.dyDp).coerceIn(DY_MIN, DY_MAX),
             )
         }
@@ -224,10 +227,6 @@ data class OverlayLayout(
     /** One control's own size multiplier (1.0 = no override). */
     fun controlSizeFactor(id: String): Float = sizes[id] ?: 1.0f
 
-    /** One control's opacity: its own override, else the
-     *  layout's global opacity. */
-    fun controlOpacity(id: String): Float = opacities[id] ?: opacity
-
     /**
      * A copy with one control resized (absolute multiplier),
      * clamped so the COMBINED size (global scale × this
@@ -252,31 +251,13 @@ data class OverlayLayout(
         return copy(sizes = next).clamped(pad)
     }
 
-    /** One control's opacity (absolute), clamped to the
-     *  opacity range; equal to the global opacity drops
-     *  the override. */
-    fun withControlOpacity(
-        id: String, value: Float, pad: ControllerPad? = null,
-    ): OverlayLayout = withControlOpacities(mapOf(id to value), pad)
-
-    /** Several controls faded at once (absolute opacities),
-     *  for a group / pair fade. */
-    fun withControlOpacities(
-        values: Map<String, Float>, pad: ControllerPad? = null,
-    ): OverlayLayout {
-        val next = opacities.toMutableMap()
-        for ((id, v) in values) {
-            if (v == opacity) next.remove(id) else next[id] = v
-        }
-        return copy(opacities = next).clamped(pad)
-    }
-
     fun clamped(pad: ControllerPad? = null): OverlayLayout {
-        val actionDxMin = pad?.actionDxMinDp ?: ACTION_DX_MIN
+        // [pad] is kept so call sites need no change; it no
+        // longer narrows anything (D-5).
         val base = copy(
             dpadDxDp = dpadDxDp.coerceIn(DPAD_DX_MIN, DPAD_DX_MAX),
             dpadDyDp = dpadDyDp.coerceIn(DY_MIN, DY_MAX),
-            actionDxDp = actionDxDp.coerceIn(actionDxMin, ACTION_DX_MAX),
+            actionDxDp = actionDxDp.coerceIn(ACTION_DX_MIN, ACTION_DX_MAX),
             actionDyDp = actionDyDp.coerceIn(DY_MIN, DY_MAX),
             scale = scale.coerceIn(SCALE_MIN, SCALE_MAX),
             opacity = opacity.coerceIn(OPACITY_MIN, OPACITY_MAX),
@@ -297,7 +278,7 @@ data class OverlayLayout(
         // Per-control sizes: the COMBINED size (global scale
         // × the control's own multiplier) stays inside the
         // proved scale range, so a wild per-control resize
-        // can never push a button onto the picture either —
+        // can never push a button off the screen either —
         // and the multiplier itself never exceeds
         // SIZE_FACTOR_MAX, so two neighbouring buttons grown
         // to the extreme keep their gap (see the constant).
@@ -308,15 +289,7 @@ data class OverlayLayout(
             val kept = (combined / base.scale).coerceAtMost(SIZE_FACTOR_MAX)
             if (kept != 1.0f) fixedSizes[id] = kept
         }
-        // Per-control opacities: clamped to the opacity
-        // range; one equal to the global opacity stores
-        // nothing (it is not an override).
-        val fixedOps = LinkedHashMap<String, Float>()
-        for ((id, v) in base.opacities) {
-            val kept = v.coerceIn(OPACITY_MIN, OPACITY_MAX)
-            if (kept != base.opacity) fixedOps[id] = kept
-        }
-        return base.copy(controls = fixed, sizes = fixedSizes, opacities = fixedOps)
+        return base.copy(controls = fixed, sizes = fixedSizes)
     }
 
     fun serialize(): String {
@@ -329,9 +302,6 @@ data class OverlayLayout(
         parts += sizes.entries
             .sortedBy { it.key }
             .map { (id, f) -> "sz:$id=$f" }
-        parts += opacities.entries
-            .sortedBy { it.key }
-            .map { (id, v) -> "op:$id=$v" }
         return parts.joinToString(";")
     }
 
@@ -360,7 +330,7 @@ data class PlacedControl(val id: String, val rect: OverlayRect)
  * every centre stays where the pad puts it, so the relative
  * layout never moves. The combined size is clamped in
  * [OverlayLayout.clamped], so this can never push a button
- * onto the picture — and the growth itself is capped at what
+ * off the screen — and the growth itself is capped at what
  * fits on screen: centre growth at the screen edge would
  * draw off-screen (the D-pad's bottom edge sits 11px from
  * the screen at DY_MAX, and 1.2x growth adds 24px below

@@ -1,16 +1,18 @@
 package app.arcadia
 
 /**
- * The cores Arcadia ships (Phase 3). Genesis Plus GX is the
- * default for every system; BlastEm is the Genesis-only accuracy
- * option, behind the Settings → Cores toggle (default OFF).
+ * The cores Arcadia ships (Phase 3). Genesis Plus GX covers
+ * SG-1000, Master System, Game Gear and Sega CD; BlastEm is
+ * THE Genesis engine since v0.3.3 — device-proven on
+ * Robert's Pixel 10a (loads, full speed, accurate), so the
+ * old Settings → Cores toggle and the per-game GPGX-vs-
+ * BlastEm choice are gone. There is nothing to choose any
+ * more: Genesis resolves to BlastEm, always.
  *
  * BlastEm is Genesis-ONLY in v1 — never Sega CD. Its libretro
  * CD/32X coverage is partial with substantially broken audio
  * (maintainer's note, see docs/BLASTEM.md); Genesis Plus GX
- * stays the Sega CD engine. Keep-both vs choose-one is
- * Robert's call after his device test — no code here assumes
- * either outcome.
+ * stays the Sega CD engine.
  *
  * The file names carry the "lib" prefix, which is load-bearing:
  * AOSP's NativeLibrariesIterator only extracts an APK .so entry
@@ -45,32 +47,13 @@ object Cores {
         if (coreId == BLASTEM_ID) "$BLASTEM_NAME $BLASTEM_VERSION" else "$GPGX_NAME $GPGX_VERSION"
 
     /**
-     * The core a game actually launches with. BlastEm only ever
-     * wins for a Genesis game, with the toggle on, and a stored
-     * per-game BlastEm choice. Every other combination — toggle
-     * off, a stored BlastEm choice on a non-Genesis game, no
-     * stored choice — is Genesis Plus GX. A game set to BlastEm
-     * therefore falls back to GPGX while the toggle is off and
-     * picks its choice back up if the toggle returns.
-     *
-     * Robert, 2026-12-01 08:43: the goal is ACCURACY, and he is
-     * open to BlastEm becoming THE Genesis engine — not just an
-     * option — if it proves more accurate on the Pixel 10a
-     * (loads, full speed, accurate; the device gate decides
-     * everything). This function is the single flip point for
-     * that decision: making BlastEm the Genesis default is a
-     * change here (and in the toggle's default), not a rewire —
-     * nothing else in the app hard-wires GPGX as the only
-     * Genesis path. The keep-both vs choose-one call is still
-     * his, after his device test.
+     * The core a game actually launches with. v0.3.3: Genesis
+     * is BlastEm, always — Robert, 2026-12-01, after the
+     * device test proved it (loads, full speed, accurate).
+     * Every other system is Genesis Plus GX. This function
+     * is the single flip point; nothing else in the app
+     * hard-wires a core per system.
      */
-    fun effectiveCoreId(
-        system: GameSystem,
-        blastemEnabled: Boolean,
-        storedCoreId: String,
-    ): String {
-        if (system != GameSystem.GENESIS) return GPGX_ID
-        if (!blastemEnabled) return GPGX_ID
-        return if (storedCoreId == BLASTEM_ID) BLASTEM_ID else GPGX_ID
-    }
+    fun effectiveCoreId(system: GameSystem): String =
+        if (system == GameSystem.GENESIS) BLASTEM_ID else GPGX_ID
 }

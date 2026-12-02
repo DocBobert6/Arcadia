@@ -8,12 +8,15 @@ import org.junit.Test
 /**
  * Overlay editor model (Phase 3, v0.3.1): free drag of every
  * control, resize / opacity, per console (with a per-game
- * override). The clamps exist so no position can push a button
- * onto the game picture or off the screen at the audit geometry
- * (2424x1080, density 2.625) — the worst corners are proved
+ * override). v0.3.3 (D-5): buttons may go anywhere, even over
+ * the game picture — the clamps exist only so no position can
+ * push a button off the screen at the audit geometry
+ * (2424x1080, density 2.625). The worst corners are proved
  * here, against the same frame math GameView.onDraw uses. The
  * TOTAL offset (cluster + a control's own free drag) is what
  * the clamps bound, so free drag cannot escape the proof.
+ * v0.3.3 (D-9): opacity is whole-layout only — the
+ * per-control opacity overrides are gone.
  */
 class OverlayLayoutTest {
 
@@ -39,18 +42,28 @@ class OverlayLayoutTest {
     }
 
     @Test
-    fun parseRoundTripWithPerControlSizesAndOpacities() {
+    fun parseRoundTripWithPerControlSizes() {
         val layout = OverlayLayout(0, 0, 0, 0, 1.0f, 1.0f)
             .withControlOffset("b", 12, -8)
             .withControlSize("b", 1.1f)
             .withControlSize("a", 0.9f)
-            .withControlOpacity("c", 0.6f)
         assertEquals(layout, OverlayLayout.parse(layout.serialize()))
         assertEquals(1.1f, layout.controlSizeFactor("b"), 0f)
         assertEquals(0.9f, layout.controlSizeFactor("a"), 0f)
         assertEquals(1.0f, layout.controlSizeFactor("c"), 0f)
-        assertEquals(0.6f, layout.controlOpacity("c"), 0f)
-        assertEquals(1.0f, layout.controlOpacity("b"), 0f)
+    }
+
+    @Test
+    fun oldPerControlOpacityEntriesAreIgnoredNotFatal() {
+        // v0.3.3 (D-9): a layout stored with "op:" entries
+        // parses fine — the entries are dropped, and a
+        // re-serialise never writes them back.
+        val layout = OverlayLayout.parse(
+            "0,0,0,0,1.0,0.8;b=12,-8;op:c=0.6;op:a=0.4",
+        )
+        assertEquals(ControlOffset(12, -8), layout.controlOffset("b"))
+        assertEquals(0.8f, layout.opacity, 0f)
+        assertFalse(layout.serialize().contains("op:"))
     }
 
     @Test
@@ -76,25 +89,24 @@ class OverlayLayoutTest {
     }
 
     @Test
-    fun perControlOpacityClampsAndDropsWhenItEqualsTheGlobal() {
-        val wild = OverlayLayout(opacity = 1.0f).withControlOpacity("b", 5f)
-        assertEquals(OverlayLayout.OPACITY_MAX, wild.controlOpacity("b"), 0f)
-        val low = OverlayLayout(opacity = 1.0f).withControlOpacity("b", 0f)
-        assertEquals(OverlayLayout.OPACITY_MIN, low.controlOpacity("b"), 0f)
-        val cleared = wild.withControlOpacity("b", 1.0f)
-        assertFalse("b" in cleared.opacities)
+    fun opacityClampsToZeroAtTheFloor() {
+        // v0.3.3 (D-9): the floor is 0 — invisible AND
+        // untouchable at 0 (Atomic's rule).
+        assertEquals(0.0f, OverlayLayout.OPACITY_MIN, 0f)
+        val low = OverlayLayout(opacity = -1f).clamped()
+        assertEquals(OverlayLayout.OPACITY_MIN, low.opacity, 0f)
+        val wild = OverlayLayout(opacity = 5f).clamped()
+        assertEquals(OverlayLayout.OPACITY_MAX, wild.opacity, 0f)
     }
 
     @Test
-    fun malformedSizeAndOpacityEntriesAreDroppedNotFatal() {
+    fun malformedSizeEntriesAreDroppedNotFatal() {
         val layout = OverlayLayout.parse(
-            "0,0,0,0,1.0,1.0;b=12,-8;sz:b=1.1;sz:x=notanum;op:c=0.6;op:a=high;sz:=2.0",
+            "0,0,0,0,1.0,1.0;b=12,-8;sz:b=1.1;sz:x=notanum;sz:=2.0",
         )
         assertEquals(ControlOffset(12, -8), layout.controlOffset("b"))
         assertEquals(1.1f, layout.controlSizeFactor("b"), 0f)
         assertEquals(1.0f, layout.controlSizeFactor("x"), 0f)
-        assertEquals(0.6f, layout.controlOpacity("c"), 0f)
-        assertEquals(1.0f, layout.controlOpacity("a"), 0f)
     }
 
     @Test
@@ -182,20 +194,31 @@ class OverlayLayoutTest {
     }
 
     @Test
-    fun genesisPadNarrowsTheLeftwardRange() {
-        // The 3-wide Genesis rows drag -20dp left, not -60dp.
+    fun genesisRowsShareTheFullLeftwardRange() {
+        // v0.3.3 (D-5): the old Genesis -20dp narrowing is
+        // gone with the picture clamps — every pad drags the
+        // same full range, left to the screen edge.
         val pad = ControllerPad.GENESIS_SIX
         val layout = OverlayLayout(actionDxDp = -500).clamped(pad)
-        assertEquals(-20, layout.actionDxDp)
+        assertEquals(OverlayLayout.ACTION_DX_MIN, layout.actionDxDp)
         assertEquals(
-            ControlOffset(-20, 0),
+            ControlOffset(OverlayLayout.ACTION_DX_MIN, 0),
             OverlayLayout(actionDxDp = -60)
-                .withControlOffset("b", -60, 0, pad)
+                .withControlOffset("b", -500, 0, pad)
                 .totalOffset("b", pad),
         )
-        // The 2-button consoles keep the full range.
         val sms = OverlayLayout(actionDxDp = -500).clamped(ControllerPad.MASTER_SYSTEM)
         assertEquals(OverlayLayout.ACTION_DX_MIN, sms.actionDxDp)
+    }
+
+    @Test
+    fun snap8dpRoundsToTheGrid() {
+        assertEquals(0, snap8dp(0))
+        assertEquals(8, snap8dp(7))
+        assertEquals(8, snap8dp(9))
+        assertEquals(-8, snap8dp(-7))
+        assertEquals(16, snap8dp(12))
+        assertEquals(-16, snap8dp(-12))
     }
 
     @Test
@@ -213,20 +236,18 @@ class OverlayLayoutTest {
         }
     }
 
-    private fun assertWorstCornersClear(pad: ControllerPad, frameW: Int, frameH: Int) {
-        // The Sonic 2 frame at integer scale 4: x 572–1851.
-        // Proof scope is the integer-scaled reference image
-        // (see OverlayLayout): with integer scaling off the
-        // picture draws wider and the extreme editor corners
-        // can touch its edge, though the buttons stay on screen.
-        val frame = gameFrameRect(viewW, viewH, frameW, frameH, true)
+    private fun assertWorstCornersStayOnScreen(pad: ControllerPad) {
+        // v0.3.3 (D-5): buttons may sit over the picture, so
+        // the proof is on-screen only — every control fully
+        // inside the view at every corner, at both scale
+        // extremes, with wild per-control drags and sizes.
         val corners = listOf(
             // D-pad hard right + down, buttons hard left + down,
             // largest scale — the tightest corner in each axis.
             OverlayLayout(
                 dpadDxDp = OverlayLayout.DPAD_DX_MAX,
                 dpadDyDp = OverlayLayout.DY_MAX,
-                actionDxDp = pad.actionDxMinDp,
+                actionDxDp = OverlayLayout.ACTION_DX_MIN,
                 actionDyDp = OverlayLayout.DY_MAX,
                 scale = OverlayLayout.SCALE_MAX,
                 opacity = 1f,
@@ -242,7 +263,7 @@ class OverlayLayoutTest {
             OverlayLayout(
                 dpadDxDp = OverlayLayout.DPAD_DX_MAX,
                 dpadDyDp = OverlayLayout.DY_MIN,
-                actionDxDp = pad.actionDxMinDp,
+                actionDxDp = OverlayLayout.ACTION_DX_MIN,
                 actionDyDp = OverlayLayout.DY_MIN,
                 scale = OverlayLayout.SCALE_MIN,
                 opacity = 1f,
@@ -252,32 +273,46 @@ class OverlayLayoutTest {
             // Free drag on top of the cluster extremes: every
             // control pushed to its own extreme too. The totals
             // clamp to the cluster ranges, so these rects must
-            // still clear — the proof covers free drag, not just
-            // the old cluster move.
+            // still stay on screen — the proof covers free drag,
+            // not just the old cluster move.
             var dragged = layout
             for (id in pad.controlIds()) {
                 dragged = dragged.withControlOffset(id, 500, 500, pad)
                 // Wild per-control sizes too: the combined size
-                // clamps to the proved range, so a group / pair
-                // resize at the extremes still clears.
+                // clamps to the proved range, and the renderer
+                // caps growth at what fits, so a group / pair
+                // resize at the extremes still stays on screen.
                 dragged = dragged.withControlSize(id, 3f, pad)
-                dragged = dragged.withControlOpacity(id, 0f, pad)
             }
             val rects = editedOverlayRects(viewW, viewH, dragged, pad, density)
             for (p in rects) {
                 val b = p.rect
-                assertFalse("control ${p.id} $b overlaps game frame $frame (layout $dragged)", b.overlaps(frame))
                 assertTrue("control ${p.id} $b off screen (layout $dragged)", b.left >= 0 && b.top >= 0 && b.right <= viewW && b.bottom <= viewH)
             }
         }
     }
 
     @Test
-    fun worstCornersClearThePicture() {
-        assertWorstCornersClear(ControllerPad.GENESIS_SIX, 320, 224)
-        assertWorstCornersClear(ControllerPad.GENESIS_THREE, 320, 224)
-        assertWorstCornersClear(ControllerPad.MASTER_SYSTEM, 256, 224)
-        assertWorstCornersClear(ControllerPad.GAME_GEAR, 160, 144)
-        assertWorstCornersClear(ControllerPad.SG1000, 256, 192)
+    fun worstCornersStayOnScreen() {
+        assertWorstCornersStayOnScreen(ControllerPad.GENESIS_SIX)
+        assertWorstCornersStayOnScreen(ControllerPad.GENESIS_THREE)
+        assertWorstCornersStayOnScreen(ControllerPad.MASTER_SYSTEM)
+        assertWorstCornersStayOnScreen(ControllerPad.GAME_GEAR)
+        assertWorstCornersStayOnScreen(ControllerPad.SG1000)
+    }
+
+    @Test
+    fun aButtonMaySitOverThePicture() {
+        // D-5, proved directly: dragging B onto the Sonic 2
+        // frame is allowed now — the rect overlaps the frame
+        // and still stays on screen.
+        val frame = gameFrameRect(viewW, viewH, 320, 224, true)
+        val layout = OverlayLayout().withControlOffset("b", -500, 0, ControllerPad.GENESIS_SIX)
+        val rects = editedOverlayRects(
+            viewW, viewH, layout, ControllerPad.GENESIS_SIX, density,
+        )
+        val b = rects.first { it.id == "b" }.rect
+        assertTrue("B $b should overlap the frame $frame now", b.overlaps(frame))
+        assertTrue("B $b off screen", b.left >= 0 && b.top >= 0 && b.right <= viewW && b.bottom <= viewH)
     }
 }

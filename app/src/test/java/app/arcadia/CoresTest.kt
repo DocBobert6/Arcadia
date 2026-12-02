@@ -5,47 +5,23 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Core selection (Phase 3): BlastEm only ever wins for a
- * Genesis game, with the toggle on, and a stored per-game
- * BlastEm choice. Everything else is Genesis Plus GX — and a
- * game set to BlastEm falls back while the toggle is off and
- * picks its choice back up if the toggle returns.
+ * Core selection (Phase 3, v0.3.3): BlastEm IS the Genesis
+ * engine — device-proven on Robert's Pixel 10a, so the old
+ * toggle and per-game choice are gone. Genesis resolves to
+ * BlastEm, always; every other system is Genesis Plus GX.
  */
 class CoresTest {
 
     @Test
-    fun blastemWinsOnlyForGenesisWithToggleAndChoice() {
-        assertEquals(
-            Cores.BLASTEM_ID,
-            Cores.effectiveCoreId(GameSystem.GENESIS, true, Cores.BLASTEM_ID),
-        )
-    }
-
-    @Test
-    fun toggleOffFallsBackToGpgx() {
-        assertEquals(
-            Cores.GPGX_ID,
-            Cores.effectiveCoreId(GameSystem.GENESIS, false, Cores.BLASTEM_ID),
-        )
-    }
-
-    @Test
-    fun noStoredChoiceIsGpgx() {
-        assertEquals(
-            Cores.GPGX_ID,
-            Cores.effectiveCoreId(GameSystem.GENESIS, true, Cores.GPGX_ID),
-        )
+    fun genesisIsAlwaysBlastem() {
+        assertEquals(Cores.BLASTEM_ID, Cores.effectiveCoreId(GameSystem.GENESIS))
     }
 
     @Test
     fun segaCdNeverGetsBlastem() {
-        // Even with the toggle on and a stored BlastEm choice,
         // Sega CD stays on Genesis Plus GX — the libretro CD
         // coverage is partial with broken audio.
-        assertEquals(
-            Cores.GPGX_ID,
-            Cores.effectiveCoreId(GameSystem.SEGA_CD, true, Cores.BLASTEM_ID),
-        )
+        assertEquals(Cores.GPGX_ID, Cores.effectiveCoreId(GameSystem.SEGA_CD))
     }
 
     @Test
@@ -56,7 +32,7 @@ class CoresTest {
             assertEquals(
                 "system $system must never resolve to BlastEm",
                 Cores.GPGX_ID,
-                Cores.effectiveCoreId(system, true, Cores.BLASTEM_ID),
+                Cores.effectiveCoreId(system),
             )
         }
     }

@@ -43,10 +43,27 @@ object AppSettings {
     // CRT presets (v0.3.0): one stored value per console,
     // "crt-<system>" -> preset name; absent = OFF.
     private const val KEY_CRT_PREFIX = "crt-"
-    // BlastEm (v0.3.0): master toggle + per-game core choice,
-    // "core-<game id>" -> "gpgx" | "blastem"; absent = GPGX.
-    private const val KEY_BLASTEM_ENABLED = "blastem-enabled"
-    private const val KEY_GAME_CORE_PREFIX = "core-"
+    // BlastEm (v0.3.0–v0.3.2): master toggle + per-game core
+    // choice. REMOVED in v0.3.3 — BlastEm is the Genesis
+    // default, no toggle, no per-game choice (see Cores).
+    // The stored keys are left unread; a stale value from an
+    // older build is inert.
+    // Overlay visibility (v0.3.3, D-4): one global on/off
+    // toggle, in Settings AND the pause menu. Default ON.
+    private const val KEY_OVERLAY_ENABLED = "overlay-enabled"
+    // Snap-to-grid (v0.3.3, D-8): 8dp snap in the editor, ON
+    // by default, persisted (Atomic model).
+    private const val KEY_SNAP_ENABLED = "snap-enabled"
+    // Speed controls (v0.3.3): FF / RW / half-speed chips,
+    // each its own Settings toggle, all OFF by default.
+    private const val KEY_FF_ENABLED = "speed-ff-enabled"
+    private const val KEY_RW_ENABLED = "speed-rw-enabled"
+    private const val KEY_HALF_ENABLED = "speed-half-enabled"
+    // Per-game Genesis pad (v0.3.3): "pad6-<game id>" ->
+    // six-button or three-button. Absent = six-button (the
+    // default); a game can be set to the 3-button pad from
+    // its pause menu, and the choice sticks per game.
+    private const val KEY_PAD6_PREFIX = "pad6-"
     // Haptics strength (v0.3.0): global 0..100, default Light
     // 50; per-console override switch + per-console strength.
     private const val KEY_HAPTICS_STRENGTH = "haptics-strength"
@@ -148,38 +165,84 @@ object AppSettings {
             .putString(KEY_CRT_PREFIX + system.name, preset.name).apply()
     }
 
-    // ------------------------------------------------------------ BlastEm (v0.3.0)
+    // ------------------------------------------------------------ cores (v0.3.3)
 
-    /** BlastEm master toggle (Settings → Cores). Default OFF —
-     *  Genesis Plus GX stays the default for compatibility and
-     *  speed. Keep-both vs choose-one is Robert's call after
-     *  his device test; this toggle only. */
-    fun blastemEnabled(context: Context): Boolean =
-        prefs(context).getBoolean(KEY_BLASTEM_ENABLED, false)
-
-    fun setBlastemEnabled(context: Context, value: Boolean) {
-        prefs(context).edit().putBoolean(KEY_BLASTEM_ENABLED, value).apply()
-    }
-
-    /** The stored per-game core choice ("gpgx" | "blastem").
-     *  Absent = GPGX. Only ever honoured for Genesis games
-     *  with the toggle on — see [Cores.effectiveCoreId]. */
-    fun gameCoreId(context: Context, gameId: String): String =
-        prefs(context).getString(KEY_GAME_CORE_PREFIX + gameId, Cores.GPGX_ID)
-            ?: Cores.GPGX_ID
-
-    fun setGameCoreId(context: Context, gameId: String, coreId: String) {
-        prefs(context).edit().putString(
-            KEY_GAME_CORE_PREFIX + gameId,
-            if (coreId == Cores.BLASTEM_ID) Cores.BLASTEM_ID else Cores.GPGX_ID,
-        ).apply()
-    }
-
-    /** The core a game actually launches with. */
+    /** The core a game actually launches with. v0.3.3:
+     *  BlastEm IS the Genesis engine (device-proven on
+     *  Robert's Pixel 10a); GPGX covers SG-1000, Master
+     *  System, Game Gear and Sega CD. No toggle, no
+     *  per-game choice any more — see [Cores.effectiveCoreId]. */
     fun effectiveCoreId(context: Context, entry: GameEntry): String =
-        Cores.effectiveCoreId(
-            entry.system, blastemEnabled(context), gameCoreId(context, entry.id),
-        )
+        Cores.effectiveCoreId(entry.system)
+
+    // ------------------------------------------------------------ overlay visibility (v0.3.3, D-4)
+
+    /** The touch overlay on/off. Default ON. One global
+     *  value, toggled from Settings AND the pause menu. */
+    fun overlayEnabled(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_OVERLAY_ENABLED, true)
+
+    fun setOverlayEnabled(context: Context, value: Boolean) {
+        prefs(context).edit().putBoolean(KEY_OVERLAY_ENABLED, value).apply()
+    }
+
+    // ------------------------------------------------------------ snap-to-grid (v0.3.3, D-8)
+
+    /** Snap-to-grid in the editor: drags round to 8dp.
+     *  Default ON, persisted (Atomic model). */
+    fun snapEnabled(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_SNAP_ENABLED, true)
+
+    fun setSnapEnabled(context: Context, value: Boolean) {
+        prefs(context).edit().putBoolean(KEY_SNAP_ENABLED, value).apply()
+    }
+
+    // ------------------------------------------------------------ speed controls (v0.3.3)
+
+    /** Fast-forward chip enabled (Settings toggle). Default OFF. */
+    fun ffEnabled(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_FF_ENABLED, false)
+
+    fun setFfEnabled(context: Context, value: Boolean) {
+        prefs(context).edit().putBoolean(KEY_FF_ENABLED, value).apply()
+    }
+
+    /** Rewind chip enabled (Settings toggle). Default OFF. */
+    fun rwEnabled(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_RW_ENABLED, false)
+
+    fun setRwEnabled(context: Context, value: Boolean) {
+        prefs(context).edit().putBoolean(KEY_RW_ENABLED, value).apply()
+    }
+
+    /** Half-speed chip enabled (Settings toggle). Default OFF. */
+    fun halfEnabled(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_HALF_ENABLED, false)
+
+    fun setHalfEnabled(context: Context, value: Boolean) {
+        prefs(context).edit().putBoolean(KEY_HALF_ENABLED, value).apply()
+    }
+
+    // ------------------------------------------------------------ per-game Genesis pad (v0.3.3)
+
+    /** True = the 6-button pad for this game (the default);
+     *  false = the 3-button pad. Genesis / Sega CD only —
+     *  every other system ignores it. */
+    fun genesisSixButton(context: Context, gameId: String): Boolean =
+        prefs(context).getBoolean(KEY_PAD6_PREFIX + gameId, true)
+
+    fun setGenesisSixButton(context: Context, gameId: String, sixButton: Boolean) {
+        prefs(context).edit().putBoolean(KEY_PAD6_PREFIX + gameId, sixButton).apply()
+    }
+
+    // ------------------------------------------------------------ overlay layout (v0.3.0)
+
+    /** Clear a console's customised default layout — back to
+     *  the factory default, with nothing stored (v0.3.3,
+     *  the editor's "Factory default" button, Atomic model). */
+    fun clearOverlayLayout(context: Context, system: GameSystem) {
+        prefs(context).edit().remove(KEY_OVERLAY_PREFIX + system.name).apply()
+    }
 
     // ------------------------------------------------------------ haptics strength (v0.3.0)
 
@@ -247,7 +310,24 @@ object AppSettings {
         }
     }
 
-    fun setGameOverlayLayout(context: Context, gameId: String, layout: OverlayLayout) {
+    /** v0.3.3 (parity D-1 follow-up — done-on-default
+     *  clears the override): a per-game layout identical
+     *  to the console default is NOT stored — the override
+     *  is dropped instead, so no stale copy survives. The
+     *  caller passes the console default it compared
+     *  against; without one the layout stores as before. */
+    fun setGameOverlayLayout(
+        context: Context,
+        gameId: String,
+        layout: OverlayLayout,
+        consoleDefault: OverlayLayout? = null,
+    ) {
+        if (consoleDefault != null &&
+            layout.clamped() == consoleDefault.clamped()
+        ) {
+            clearGameOverlayLayout(context, gameId)
+            return
+        }
         prefs(context).edit().putString(
             KEY_GAME_OVERLAY_PREFIX + gameId, layout.clamped().serialize(),
         ).apply()

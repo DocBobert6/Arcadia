@@ -13,8 +13,8 @@ package app.arcadia
  * era is in the numbers — mask type, colour bleed, scanline
  * strength, curvature, white point. Game Gear gets an LCD
  * simulation, not a CRT preset: offering a "CRT" for it would
- * be historically wrong, so the UI labels it LCD and keeps it
- * in the same menu for convenience.
+ * be historically wrong, so the UI labels it Frost (v0.3.3)
+ * and keeps it in the same menu for convenience.
  *
  * Rendering: [GameView] applies the preset as a
  * [android.graphics.RenderEffect] (AGSL RuntimeShader) on
@@ -30,10 +30,14 @@ package app.arcadia
  */
 enum class CrtPreset(val label: String) {
     OFF("Off — sharp pixels"),
-    CONSUMER_TV_86("Consumer TV ’86"),
-    TRINITRON_91("Trinitron ’91"),
-    COMPOSITE_93("Composite ’93"),
-    LCD("LCD (Game Gear)"),
+    /** v0.3.3: renamed Ember (was "Consumer TV ’86"). */
+    CONSUMER_TV_86("Ember"),
+    /** v0.3.3: renamed Beacon (was "Trinitron ’91"). */
+    TRINITRON_91("Beacon"),
+    /** v0.3.3: renamed Matinee (was "Composite ’93"). */
+    COMPOSITE_93("Matinee"),
+    /** v0.3.3: renamed Frost (was "LCD (Game Gear)"). */
+    LCD("Frost"),
 }
 
 /**
@@ -70,19 +74,22 @@ object CrtPresets {
         GameSystem.GAME_GEAR -> CrtPreset.LCD
     }
 
-    /** The era display each preset models, for the Settings copy. */
+    /** The era display each preset models, for the Settings copy.
+     *  v0.3.3: the names are Ember / Beacon / Matinee / Frost —
+     *  labels only, no shader change (the presets are already
+     *  device-proven). */
     fun description(preset: CrtPreset): String = when (preset) {
         CrtPreset.OFF -> "Sharp integer-scaled pixels — Arcadia's reference image."
-        CrtPreset.CONSUMER_TV_86 -> "Mid-80s consumer set, ~13–19″, low TVL. " +
+        CrtPreset.CONSUMER_TV_86 -> "Ember — mid-80s consumer set, ~13–19″, low TVL. " +
             "RF → composite, slot / dot-trio shadow mask, soft phosphors, " +
             "stronger colour bleed. SMS checkerboard dither blends — that is the test."
-        CrtPreset.TRINITRON_91 -> "Late-80s / early-90s Trinitron-style set. " +
+        CrtPreset.TRINITRON_91 -> "Beacon — late-80s / early-90s Trinitron-style set. " +
             "Composite (dither-blending) + aperture grille, brightness-dependent scanlines."
-        CrtPreset.COMPOSITE_93 -> "The same TV as your Genesis — because it was. " +
+        CrtPreset.COMPOSITE_93 -> "Matinee — the same TV as your Genesis — because it was. " +
             "Shares the Genesis preset, plus a softer-chroma FMV sub-preset."
-        CrtPreset.LCD -> "1990 CSTN colour LCD in the handheld itself. " +
+        CrtPreset.LCD -> "Frost — 1990 CSTN colour LCD in the handheld itself. " +
             "Visible pixel grid, lower contrast, slight vertical banding, cooler backlight tint. " +
-            "Not a CRT — labelled LCD on purpose."
+            "Not a CRT — labelled Frost on purpose."
     }
 
     fun params(preset: CrtPreset): CrtParams = when (preset) {

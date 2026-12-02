@@ -218,18 +218,18 @@ class OverlayGeometryTest {
     @Test
     fun editorCanvasHoldsTheSixButtonPad() {
         // The editor's canvas at the device height: a 64dp top
-        // bar + an 88dp bottom bar (v0.3.2: selection row +
-        // console row) leave a 259dp canvas (density 1.0 here,
-        // the test environment). The tallest pad (Genesis
-        // 6-button) must fit that canvas and clear the
-        // simulated frame — the editor never scrolls, so its
+        // bar + a 132dp bottom bar (v0.3.3: selection row +
+        // steppers row + console row) leave a 215dp canvas
+        // (density 1.0 here, the test environment). The tallest
+        // pad (Genesis 6-button) must fit that canvas and clear
+        // the game frame — the editor never scrolls, so its
         // content has nowhere to hide.
         val canvasW = 923
-        val canvasH = 259
+        val canvasH = 215
         val pad = ControllerPad.GENESIS_SIX
         val frame = gameFrameRect(canvasW, canvasH, 320, 224, true)
         for (p in controllerButtonRects(canvasW, canvasH, pad, 56, 12, 8)) {
-            assertFalse("control ${p.id} ${p.rect} overlaps simulated frame $frame", p.rect.overlaps(frame))
+            assertFalse("control ${p.id} ${p.rect} overlaps game frame $frame", p.rect.overlaps(frame))
             assertTrue(
                 "control ${p.id} ${p.rect} off the editor canvas",
                 p.rect.left >= 0 && p.rect.top >= 0 &&

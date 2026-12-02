@@ -350,37 +350,30 @@ class LayoutFitTest {
     }
 
     @Test
-    fun gamePageWithBlastEmChoiceFits() {
-        // Phase 3: with the BlastEm toggle on, a Genesis game
-        // page grows a per-game core-choice row (two compact
-        // blades). PLAY must still be visible on arrival — the
-        // row costs 32dp + one 6dp gap.
-        val context: android.content.Context =
-            androidx.test.core.app.ApplicationProvider.getApplicationContext()
-        AppSettings.setBlastemEnabled(context, true)
-        try {
-            val entry = GameEntry(
-                id = "1",
-                fileName = "Sonic The Hedgehog 2.md",
-                title = "Sonic The Hedgehog 2",
-                system = GameSystem.GENESIS,
-                sizeBytes = 1024 * 1024,
-                uri = "content://test/sonic.md",
+    fun gamePageShowsBlastEmDefault() {
+        // v0.3.3: BlastEm IS the Genesis core — no toggle, no
+        // per-game choice row any more. The spec strip names
+        // BlastEm, and PLAY is still visible on arrival.
+        val entry = GameEntry(
+            id = "1",
+            fileName = "Sonic The Hedgehog 2.md",
+            title = "Sonic The Hedgehog 2",
+            system = GameSystem.GENESIS,
+            sizeBytes = 1024 * 1024,
+            uri = "content://test/sonic.md",
+        )
+        deviceBox {
+            GamePage(
+                entry = entry,
+                onPlay = {},
+                onBack = {},
+                onSettings = {},
+                onSearch = {},
             )
-            deviceBox {
-                GamePage(
-                    entry = entry,
-                    onPlay = {},
-                    onBack = {},
-                    onSettings = {},
-                    onSearch = {},
-                )
-            }
-            composeRule.onNodeWithText("BLASTEM — ACCURACY").assertExists()
-            assertFits("PLAY", "BACK TO SHELF")
-        } finally {
-            AppSettings.setBlastemEnabled(context, false)
         }
+        composeRule.onNodeWithText("BlastEm").assertExists()
+        composeRule.onNodeWithText("GENESIS PLUS GX").assertDoesNotExist()
+        assertFits("PLAY", "BACK TO SHELF")
     }
 
     @Test
@@ -416,23 +409,28 @@ class LayoutFitTest {
                 onQuit = {},
             )
         }
-        assertFits("RESUME", "SAVE STATE", "LOAD STATE", "QUIT TO LIBRARY", "EDIT OVERLAY FOR THIS GAME")
+        // v0.3.3: the pause menu grows the overlay toggle
+        // and the per-game pad switch (speed chips stay
+        // hidden — all OFF by default); Save/Load share a
+        // row to pay for them. Quit must still fit.
+        assertFits("RESUME", "SAVE STATE", "LOAD STATE", "QUIT TO LIBRARY", "EDIT OVERLAY FOR THIS GAME", "OVERLAY ON", "PAD 6-BUTTON")
         DiagnosticsCapture.reset()
     }
 
     @Test
     fun overlayEditorFits() {
-        // v0.3.1: the editor is one 923x411dp page — 64dp top
-        // bar, the simulated game page, 88dp bottom bar
-        // (v0.3.2: selection row + console row) — with no
-        // scrolling. The top bar's buttons must sit inside
-        // the 395dp budget; the simulated picture's label must
-        // be visible; the console blades must exist (they sit
-        // in the bottom bar, at the very bottom edge like the
-        // in-game overlay's own bottom row, so they are
-        // asserted present, not budgeted). The selection row
-        // (Actions / Pair / Clear) sits one row above them,
-        // inside the budget.
+        // v0.3.3: the editor is one 923x411dp page — 64dp top
+        // bar, the real-game canvas, 132dp bottom bar
+        // (selection row + steppers row + console row) — with
+        // no scrolling. The top bar's buttons must sit inside
+        // the 395dp budget; the console blades must exist
+        // (they sit in the bottom bar, at the very bottom edge
+        // like the in-game overlay's own bottom row, so they
+        // are asserted present, not budgeted). The selection
+        // row (Actions / Pair / Clear / Together / Snap) sits
+        // two rows above them, inside the budget. "Save" is
+        // "Done" now, and the simulated picture is gone (D-1:
+        // the editor sits over the real paused game).
         composeRule.setContent {
             Box(modifier = Modifier.requiredSize(923.dp, 411.dp)) {
                 OverlayEditorScreen(
@@ -446,12 +444,18 @@ class LayoutFitTest {
             }
         }
         composeRule.waitForIdle()
-        assertFits("SAVE", "RESET", "BACK", "SIMULATED GAME PICTURE", "ACTIONS")
+        assertFits("DONE", "RESET", "BACK", "ACTIONS", "TOGETHER ON", "SNAP ON")
         composeRule.onNodeWithText("SEGA CD").assertExists()
         composeRule.onNodeWithText("GENESIS").assertExists()
         composeRule.onNodeWithText("PAIR").assertExists()
         composeRule.onNodeWithText("CLEAR").assertExists()
         composeRule.onNodeWithText("Nothing selected").assertExists()
+        composeRule.onNodeWithText("SIMULATED GAME PICTURE").assertDoesNotExist()
+        // All three speed chips are off by default, so the
+        // editor shows the hidden-chip note (Atomic model).
+        composeRule.onNodeWithText(
+            "Rewind • Fast-forward • Half-speed off — enable in Settings → Controls",
+        ).assertExists()
     }
 
     @Test

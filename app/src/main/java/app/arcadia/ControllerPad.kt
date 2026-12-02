@@ -27,8 +27,9 @@ import kotlin.math.roundToInt
  * photo), B half that.
  *
  * Sega CD has no own controller: it uses the Genesis pads
- * (3-button default, 6-button option) — [forSystem] returns
- * the Genesis pad for it, exactly as the spec says.
+ * (6-button default, 3-button option per game, v0.3.3) —
+ * [forSystem] returns the Genesis pad for it, exactly as
+ * the spec says.
  */
 enum class PadControlShape {
     /** Genesis / Game Gear: plus/cross inside a circular
@@ -100,16 +101,6 @@ data class ControllerPad(
      * size; only the face buttons shrink.
      */
     val buttonSizeFactor: Float = 1.0f,
-    /**
-     * How far left the action cluster may drag, in dp. The
-     * 2-button consoles keep the proved -60dp; the 3-wide
-     * Genesis rows need -20dp — at 0.8x and 1.15x scale the
-     * row's left edge sits 93px right of the picture, and
-     * -20dp (52px) still clears it by 41px, while -60dp
-     * would push it 92px onto the picture. Proved in
-     * [OverlayLayoutTest] at the worst corners.
-     */
-    val actionDxMinDp: Int = -60,
 ) {
     companion object {
         /** Genesis arc rise: C sits this fraction of the
@@ -150,7 +141,6 @@ data class ControllerPad(
             start = GENESIS_START,
             mode = null,
             buttonSizeFactor = 0.8f,
-            actionDxMinDp = -20,
         )
 
         /** Genesis 6-button pad (SJ-6000 JP / MK-1653 NA/EU,
@@ -178,7 +168,6 @@ data class ControllerPad(
             start = GENESIS_START,
             mode = GENESIS_MODE,
             buttonSizeFactor = 0.8f,
-            actionDxMinDp = -20,
         )
 
         /** Master System Control Pad (No. 3020, 1986): flat
@@ -303,8 +292,8 @@ data class ControllerPad(
 }
 
 /**
- * The game picture's native frame per system, for the editor's
- * simulated game page (the same sizes the geometry tests use).
+ * The game picture's native frame per system (the same sizes
+ * the geometry tests use).
  */
 fun frameSizeFor(system: GameSystem): Pair<Int, Int> = when (system) {
     GameSystem.GENESIS, GameSystem.SEGA_CD -> 320 to 224

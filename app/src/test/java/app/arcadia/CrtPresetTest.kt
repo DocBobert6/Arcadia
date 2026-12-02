@@ -22,6 +22,20 @@ class CrtPresetTest {
     }
 
     @Test
+    fun labelsAreEmberBeaconMatineeFrost() {
+        // v0.3.3 rename — labels only, the shader params
+        // underneath are unchanged (device-proven).
+        assertEquals("Ember", CrtPreset.CONSUMER_TV_86.label)
+        assertEquals("Beacon", CrtPreset.TRINITRON_91.label)
+        assertEquals("Matinee", CrtPreset.COMPOSITE_93.label)
+        assertEquals("Frost", CrtPreset.LCD.label)
+        assertTrue(CrtPresets.description(CrtPreset.CONSUMER_TV_86).startsWith("Ember"))
+        assertTrue(CrtPresets.description(CrtPreset.TRINITRON_91).startsWith("Beacon"))
+        assertTrue(CrtPresets.description(CrtPreset.COMPOSITE_93).startsWith("Matinee"))
+        assertTrue(CrtPresets.description(CrtPreset.LCD).startsWith("Frost"))
+    }
+
+    @Test
     fun offPresetIsAllZero() {
         val p = CrtPresets.params(CrtPreset.OFF)
         assertEquals(0, p.mask)

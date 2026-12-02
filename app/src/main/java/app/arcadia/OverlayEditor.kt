@@ -1,24 +1,27 @@
 package app.arcadia
 
+import android.app.Activity
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -33,6 +36,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -41,47 +46,74 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import kotlin.math.roundToInt
 
 /**
- * The overlay editor (v0.3.1) — a page SIMULATING the actual
- * game page, replacing the v0.3.0 stepper/slider Settings page
- * outright (Robert, 2026-12-01 10:02: that design is rejected).
+ * The overlay editor (v0.3.1) — rewritten for v0.3.3 (parity
+ * alignment, D-1 to D-10).
  *
- * The game picture is drawn where play draws it (the same
- * frame math), the overlay controls sit on top of it exactly
- * as they appear in play, and every control moves by DRAGGING
- * it on this page — no steppers, no sliders for movement.
+ * D-1: the editor sits over the REAL paused game. The game
+ * view behind this editor is still composed (GameScreen keeps
+ * it), showing the last frame — this page is transparent over
+ * it, with a dim, not a simulated stand-in frame. Opened from
+ * Settings (no game running) it is black instead, with the
+ * same controls. The v0.3.1 simulated page is gone — it
+ * reversed Robert's own v0.3.1 instruction on his word.
  *
  * SELECTION (v0.3.2, Robert 2026-12-01 11:06): one control,
  * a pair, or a whole group. Tap a control to select it alone;
  * the Actions blade selects all the action buttons as one
  * group; Pair mode adds a second control to the selection (any
  * two, resized together). Dragging any selected control moves
- * the whole selection; the resize and fade handles act on the
- * whole selection at once. RESIZE IS ONE GESTURE: a single
- * square handle on the selection's bounding box (or pinch on
- * the canvas for the whole overlay) — no fiddly per-corner
- * handles. Opacity is the round handle on the same box.
- * Per-control sizes and opacities are stored in the layout
- * (see OverlayLayout), so a group / pair resize or fade
- * touches only its selection, and play renders it exactly.
- * The page fits the screen with no scrolling: a 64dp top bar,
- * the canvas, an 88dp bottom bar (selection row + console row).
+ * the whole selection. D-10 (v0.3.3): the Together switch —
+ * grouped by default, SESSION-ONLY (never persisted) — so
+ * dragging an action button drags the whole action group
+ * unless Pair mode is on. The D-pad is always its own cluster.
  *
- * THEME: the editor is a simulation of the game page, and the
+ * RESIZE (D-6, v0.3.3): BOTH the corner handle AND the
+ * stepper — the square handle on the selection's bounding
+ * box, plus − / + steppers (±4dp) in the bottom bar. Pinch
+ * is GONE (Robert: "Pinch gone.").
+ *
+ * SIZE READOUT (D-7, v0.3.3): the size in dp is drawn INSIDE
+ * the selected control. The % in the bottom bar is gone.
+ *
+ * OPACITY (D-9, v0.3.3): ONE whole-layout stepper, 0–100 in
+ * steps of 5, in the bottom bar. The round handle and the
+ * per-control opacities are gone. At 0 the overlay is
+ * invisible AND untouchable in play (Atomic's rule).
+ *
+ * SNAP (D-8, v0.3.3): 8dp snap, ON by default, with a toggle
+ * — PERSISTED in Settings (Atomic model).
+ *
+ * SPEED CHIPS (v0.3.3, Atomic model): enabled chips are
+ * shown at their fixed top-edge positions, non-interactive;
+ * hidden ones are NOT shown — a note at the top of the canvas
+ * says which are off in Settings → Controls.
+ *
+ * STATUS BAR (v0.3.3): the system bars hide while the editor
+ * is open (and come back when it closes); the top bar keeps
+ * statusBarsPadding as the floor.
+ *
+ * SAFE AREA (v0.3.3, Atomic model): drags clamp to the safe
+ * drawing area, so a control cannot land under a cutout or
+ * the status / nav bars.
+ *
+ * THEME: the editor is a page over the game page, and the
  * game page is black — so this page is dark OLED always
  * (OledBlack canvas, dark chrome, white text), whatever the
- * light/dark setting says. The v0.3.0 editor lived inside the
- * scrolling Settings column and rendered white/light while the
- * rest of the app was dark; a page that simulates play cannot
- * do that again — its background IS the game page's background.
+ * light/dark setting says.
  *
  * Two modes, one screen: [game] null edits a per-console
  * default (Settings → Controls → Overlay editor, console
  * switchable in the bottom bar); [game] set edits that game's
  * per-game override (pause menu → Edit overlay for this game),
  * which overrides the console default for that game only.
+ * The page fits the screen with no scrolling: a 64dp top bar,
+ * the canvas, a 132dp bottom bar (selection row + steppers
+ * row + console row).
  */
 
 /** The action-button group for a pad: every face button
@@ -114,15 +146,25 @@ fun selectionBBox(placed: List<PlacedControl>, ids: List<String>): OverlayRect? 
     return box
 }
 
+/** Snap a dp offset to the 8dp grid (D-8). */
+fun snap8dp(value: Int): Int = (value / 8f).roundToInt() * 8
+
 @Composable
 fun OverlayEditorScreen(
     initialSystem: GameSystem,
     game: GameEntry?,
+    sixButton: Boolean = true,
+    hasGame: Boolean = false,
+    ffOn: Boolean = false,
+    rwOn: Boolean = false,
+    halfOn: Boolean = false,
     loadLayout: (GameSystem) -> OverlayLayout,
     saveLayout: (GameSystem, OverlayLayout) -> Unit,
     resetLayout: (GameSystem) -> Unit,
+    onFactoryDefault: (GameSystem) -> Unit = {},
     onDone: () -> Unit,
 ) {
+    val context = androidx.compose.ui.platform.LocalContext.current
     var system by remember { mutableStateOf(initialSystem) }
     // The working copy: reloaded whenever the console changes.
     // The pointerInput gestures below capture this State object
@@ -134,9 +176,95 @@ fun OverlayEditorScreen(
     // so a selection change never cancels a drag in flight).
     val selection = remember(system, game) { mutableStateOf<List<String>>(emptyList()) }
     val pairMode = remember(system) { mutableStateOf(false) }
-    val pad = remember(system) { ControllerPad.forSystem(system) }
+    // D-10: Together, grouped by default, SESSION-ONLY — a
+    // plain remember, never persisted. Freshly true every
+    // time the editor opens.
+    val together = remember(system, game) { mutableStateOf(true) }
+    // D-8: snap, persisted in Settings (Atomic model).
+    var snapOn by remember(system, game) {
+        mutableStateOf(AppSettings.snapEnabled(context))
+    }
+    val pad = remember(system, sixButton) { ControllerPad.forSystem(system, sixButton) }
+    val density = LocalDensity.current
+    var canvasSize by remember { mutableStateOf(IntSize.Zero) }
+    val placed = remember(canvasSize, working.value, pad) {
+        if (canvasSize.width <= 0 || canvasSize.height <= 0) {
+            emptyList()
+        } else {
+            editedOverlayRects(
+                canvasSize.width, canvasSize.height, working.value, pad, density.density,
+            )
+        }
+    }
 
-    Column(modifier = Modifier.fillMaxSize().background(ArcadiaTokens.OledBlack)) {
+    // Status bar: hide the system bars while the editor is
+    // open (D-1 follow-up — Atomic, and HowlingDog, hide
+    // them for the whole playing screen); they come back on
+    // dispose. The top bar keeps statusBarsPadding as the
+    // floor if hiding proves infeasible on some device.
+    val view = LocalView.current
+    DisposableEffect(Unit) {
+        // Best-effort: on a device without a real window
+        // (Robolectric, some test hosts) the controller
+        // cannot be built — the top bar's statusBarsPadding
+        // is the floor then, and the editor still works.
+        val controller = try {
+            val window = (view.context as? Activity)?.window
+            window?.let { WindowInsetsControllerCompat(it, view) }
+        } catch (_: Exception) {
+            null
+        }
+        try {
+            controller?.hide(WindowInsetsCompat.Type.systemBars())
+            controller?.systemBarsBehavior =
+                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        } catch (_: Exception) {
+            /* hiding is best-effort */
+        }
+        onDispose {
+            try {
+                controller?.show(WindowInsetsCompat.Type.systemBars())
+            } catch (_: Exception) {
+                /* showing is best-effort */
+            }
+        }
+    }
+
+    // Size stepper (D-6): ±4dp. Nothing selected adjusts the
+    // global scale; a selection adjusts each selected
+    // control's own size factor by the same dp step.
+    fun stepSize(deltaDp: Int) {
+        val sel = selection.value
+        if (sel.isEmpty()) {
+            val next = ((56f * working.value.scale + deltaDp) / 56f)
+                .coerceIn(OverlayLayout.SCALE_MIN, OverlayLayout.SCALE_MAX)
+            working.value = working.value.copy(scale = next).clamped(pad)
+        } else {
+            val next = sel.associateWith { id ->
+                val rect = placed.firstOrNull { it.id == id }?.rect
+                val wDp = if (rect != null) {
+                    (rect.right - rect.left) / density.density
+                } else {
+                    56f * working.value.scale
+                }
+                val factor = working.value.controlSizeFactor(id)
+                factor * (wDp + deltaDp).coerceAtLeast(8f) / wDp
+            }
+            working.value = working.value.withControlSizes(next, pad)
+        }
+    }
+
+    // Opacity stepper (D-9): whole layout, 0–100 in steps of 5.
+    fun stepOpacity(deltaPct: Int) {
+        val next = ((working.value.opacity * 100).toInt() + deltaPct)
+            .coerceIn(0, 100) / 100f
+        working.value = working.value.copy(opacity = next).clamped(pad)
+    }
+
+    Column(
+        modifier = Modifier.fillMaxSize()
+            .background(if (hasGame) Color.Transparent else ArcadiaTokens.OledBlack),
+    ) {
         EditorTopBar(
             system = system,
             game = game,
@@ -150,13 +278,25 @@ fun OverlayEditorScreen(
                 working.value = loadLayout(system)
                 selection.value = emptyList()
             },
+            onFactoryDefault = {
+                onFactoryDefault(system)
+                working.value = loadLayout(system)
+                selection.value = emptyList()
+            },
         )
         EditorCanvas(
             pad = pad,
-            system = system,
             working = working,
             selection = selection,
             pairMode = pairMode,
+            together = together,
+            snapOn = snapOn,
+            placed = placed,
+            hasGame = hasGame,
+            ffOn = ffOn,
+            rwOn = rwOn,
+            halfOn = halfOn,
+            onCanvasSize = { canvasSize = it },
             modifier = Modifier.weight(1f).fillMaxWidth(),
         )
         EditorBottomBar(
@@ -166,6 +306,16 @@ fun OverlayEditorScreen(
             working = working.value,
             selection = selection,
             pairMode = pairMode,
+            together = together,
+            snapOn = snapOn,
+            placed = placed,
+            onToggleTogether = { together.value = !together.value },
+            onToggleSnap = {
+                snapOn = !snapOn
+                AppSettings.setSnapEnabled(context, snapOn)
+            },
+            onStepSize = { stepSize(it) },
+            onStepOpacity = { stepOpacity(it) },
             onSystemChange = { next ->
                 system = next
                 selection.value = emptyList()
@@ -182,12 +332,14 @@ private fun EditorTopBar(
     onBack: () -> Unit,
     onSave: () -> Unit,
     onReset: () -> Unit,
+    onFactoryDefault: () -> Unit,
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .height(64.dp)
             .background(ArcadiaTokens.DarkPanel)
+            .statusBarsPadding()
             .padding(horizontal = 10.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -210,7 +362,14 @@ private fun EditorTopBar(
             )
         }
         TextBlade("Reset", onClick = onReset)
-        BladeButton("Save", onClick = onSave, compact = true)
+        // Factory default (Atomic model): clears a customised
+        // per-console default back to factory, with nothing
+        // stored. Per-console mode only — a per-game edit has
+        // no customised default to clear (Reset covers it).
+        if (game == null) {
+            TextBlade("Factory default", onClick = onFactoryDefault)
+        }
+        BladeButton("Done", onClick = onSave, compact = true)
     }
 }
 
@@ -222,17 +381,25 @@ private fun EditorBottomBar(
     working: OverlayLayout,
     selection: MutableState<List<String>>,
     pairMode: MutableState<Boolean>,
+    together: MutableState<Boolean>,
+    snapOn: Boolean,
+    placed: List<PlacedControl>,
+    onToggleTogether: () -> Unit,
+    onToggleSnap: () -> Unit,
+    onStepSize: (Int) -> Unit,
+    onStepOpacity: (Int) -> Unit,
     onSystemChange: (GameSystem) -> Unit,
 ) {
+    val density = LocalDensity.current
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .height(88.dp)
+            .height(132.dp)
             .background(ArcadiaTokens.DarkPanel),
     ) {
         // Row 1: the selection — what is selected, the group /
-        // pair / clear controls, and the selection's size and
-        // opacity (the global values when nothing is selected).
+        // pair / clear controls, and the Together + Snap
+        // switches (D-10, D-8).
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -251,24 +418,52 @@ private fun EditorBottomBar(
                 onClick = { pairMode.value = !pairMode.value },
             )
             TextBlade("Clear", onClick = { selection.value = emptyList() })
-            Spacer(Modifier.weight(1f))
-            val sel = selection.value
-            val sizePct = if (sel.isEmpty()) {
-                (working.scale * 100).toInt()
-            } else {
-                (sel.sumOf { working.controlSizeFactor(it).toDouble() } / sel.size * 100).toInt()
-            }
-            val opPct = if (sel.isEmpty()) {
-                (working.opacity * 100).toInt()
-            } else {
-                (sel.sumOf { working.controlOpacity(it).toDouble() } / sel.size * 100).toInt()
-            }
-            ArcadiaBody(
-                "Size $sizePct% • Opacity $opPct%",
-                ArcadiaTokens.BoxWhite, 13,
+            TextBlade(
+                if (together.value) "Together on" else "Together",
+                onClick = onToggleTogether,
+            )
+            TextBlade(
+                if (snapOn) "Snap on" else "Snap",
+                onClick = onToggleSnap,
             )
         }
-        // Row 2: the console switch (per-console mode) or the
+        // Row 2: the steppers (D-6, D-9) — size ±4dp, opacity
+        // ±5 (whole layout, 0–100). The % readout in the old
+        // bottom bar is gone (D-7: dp lives inside the
+        // selected control now).
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(44.dp)
+                .padding(horizontal = 10.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            ArcadiaBody("Size", ArcadiaTokens.BoxWhite, 13)
+            TextBlade("-", onClick = { onStepSize(-4) })
+            val sel = selection.value
+            val sizeDp = if (sel.isEmpty()) {
+                (56f * working.scale).roundToInt()
+            } else {
+                val rect = placed.firstOrNull { it.id == sel.first() }?.rect
+                if (rect != null) {
+                    ((rect.right - rect.left) / density.density).roundToInt()
+                } else {
+                    (56f * working.scale).roundToInt()
+                }
+            }
+            ArcadiaBody("${sizeDp}dp", ArcadiaTokens.BoxWhite, 13)
+            TextBlade("+", onClick = { onStepSize(4) })
+            Spacer(Modifier.weight(1f))
+            ArcadiaBody("Opacity", ArcadiaTokens.BoxWhite, 13)
+            TextBlade("-", onClick = { onStepOpacity(-5) })
+            ArcadiaBody(
+                "${(working.opacity * 100).toInt()}%",
+                ArcadiaTokens.BoxWhite, 13,
+            )
+            TextBlade("+", onClick = { onStepOpacity(5) })
+        }
+        // Row 3: the console switch (per-console mode) or the
         // hint (per-game mode).
         Row(
             modifier = Modifier
@@ -293,7 +488,8 @@ private fun EditorBottomBar(
                 }
             } else {
                 ArcadiaBody(
-                    "Tap to select • Actions selects the group • Pair adds a second • Square handle resizes the selection",
+                    "Tap to select • Actions selects the group • Pair adds a second • " +
+                        "Together drags the group • Corner handle or steppers resize",
                     ArcadiaTokens.MistBlue, 12,
                 )
             }
@@ -302,135 +498,122 @@ private fun EditorBottomBar(
 }
 
 /**
- * The simulated game page: the picture frame where play draws
- * it, the overlay controls on top at their edited positions,
- * draggable. Pinch anywhere on the canvas resizes (scale).
+ * The editor canvas: the REAL paused game behind it (D-1) —
+ * this page is transparent over the GameView, so the game
+ * shows through; from Settings (no game) the background is
+ * black. The overlay controls sit on top at their edited
+ * positions, draggable anywhere (D-5) within the safe area.
+ * Enabled speed chips are drawn at their fixed top-edge
+ * positions; hidden ones are absent, with a note (Atomic
+ * model) saying which are off in Settings → Controls.
  */
 @Composable
 private fun EditorCanvas(
     pad: ControllerPad,
-    system: GameSystem,
     working: MutableState<OverlayLayout>,
     selection: MutableState<List<String>>,
     pairMode: MutableState<Boolean>,
+    together: MutableState<Boolean>,
+    snapOn: Boolean,
+    placed: List<PlacedControl>,
+    hasGame: Boolean,
+    ffOn: Boolean,
+    rwOn: Boolean,
+    halfOn: Boolean,
+    onCanvasSize: (IntSize) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val density = LocalDensity.current
     var canvasSize by remember { mutableStateOf(IntSize.Zero) }
-    val layout = working.value
-    val placed = remember(canvasSize, layout, pad) {
+    // Safe-area drag bounds (Atomic model): the safe drawing
+    // area — cutout + status / nav bars — in pixels.
+    val layoutDirection = LocalLayoutDirection.current
+    val safeBounds = remember(canvasSize) {
         if (canvasSize.width <= 0 || canvasSize.height <= 0) {
-            emptyList()
+            OverlayRect(0, 0, 0, 0)
         } else {
-            editedOverlayRects(
-                canvasSize.width, canvasSize.height, layout, pad, density.density,
+            val insets = WindowInsets.safeDrawing
+            OverlayRect(
+                insets.getLeft(density, layoutDirection),
+                insets.getTop(density),
+                canvasSize.width - insets.getRight(density, layoutDirection),
+                canvasSize.height - insets.getBottom(density),
             )
         }
     }
-    val (frameW, frameH) = frameSizeFor(system)
 
     Box(
         modifier = modifier
-            .background(Color.Black)
-            .onSizeChanged { canvasSize = it }
-            .pointerInput(Unit) {
-                // Pinch to resize, on the canvas background.
-                // Single-finger drags on empty canvas do nothing
-                // (zoom stays 1.0); controls own their own drags.
-                detectTransformGestures { _, _, zoom, _ ->
-                    if (zoom != 1f) {
-                        working.value = working.value.copy(
-                            scale = (working.value.scale * zoom)
-                                .coerceIn(
-                                    OverlayLayout.SCALE_MIN,
-                                    OverlayLayout.SCALE_MAX,
-                                ),
-                        ).clamped(pad)
-                    }
-                }
+            .background(if (hasGame) Color(0xB3000000) else Color.Black)
+            .onSizeChanged {
+                canvasSize = it
+                onCanvasSize(it)
             },
     ) {
-        // The simulated game picture, where play draws it.
-        if (canvasSize.width > 0) {
-            val frame = gameFrameRect(
-                canvasSize.width, canvasSize.height, frameW, frameH, true,
-            )
-            Canvas(
-                modifier = Modifier
-                    .offset { IntOffset(frame.left, frame.top) }
-                    .size(
-                        with(density) { (frame.right - frame.left).toDp() },
-                        with(density) { (frame.bottom - frame.top).toDp() },
-                    ),
-            ) {
-                drawRect(color = ArcadiaTokens.DarkPanel2)
-                // Diagonal stripes, faint — a picture that is
-                // plainly a stand-in, never a game.
-                val step = 48.dp.toPx()
-                var x = -size.height
-                while (x < size.width) {
-                    drawLine(
-                        color = Color.White,
-                        start = Offset(x, 0f),
-                        end = Offset(x + size.height, size.height),
-                        alpha = 0.05f,
-                        strokeWidth = 2.dp.toPx(),
-                    )
-                    x += step
-                }
-                drawRect(
-                    color = Color.White, alpha = 0.3f,
-                    style = Stroke(width = 2.dp.toPx()),
-                )
-            }
-            Box(
-                modifier = Modifier
-                    .offset { IntOffset(frame.left, frame.top) }
-                    .size(
-                        with(density) { (frame.right - frame.left).toDp() },
-                        with(density) { (frame.bottom - frame.top).toDp() },
-                    ),
-                contentAlignment = Alignment.Center,
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    AText(
-                        text = "SIMULATED GAME PICTURE",
-                        color = ArcadiaTokens.MistBlue,
-                        fontFamily = ArcadiaFonts.headline,
-                        fontWeight = FontWeight.Bold,
-                        fontStyle = androidx.compose.ui.text.font.FontStyle.Italic,
-                        fontSizeSp = 14,
-                        textAlign = TextAlign.Center,
-                    )
-                    ArcadiaBody(system.label, ArcadiaTokens.MistBlue, 12)
-                }
-            }
-        }
         // The controls, at their edited positions, outline-only
         // like in play (same drawing, non-interactive here — the
         // wrapper below owns the drag). Each control renders at
-        // its own opacity, so a group fade is visible here.
+        // the layout's whole opacity.
         for (p in placed) {
             EditorControl(
                 placed = p,
+                placedAll = placed,
+                safeBounds = safeBounds,
                 pad = pad,
                 working = working,
                 selected = p.id in selection.value,
                 selection = selection,
                 pairMode = pairMode,
+                together = together,
+                snapOn = snapOn,
                 density = density,
             )
         }
-        // ONE resize handle (square) and ONE opacity handle
-        // (round) on the SELECTION's bounding box — one simple
-        // gesture for whatever is selected, applied to
-        // everything in it at once. No per-corner handles.
+        // Enabled speed chips at their fixed positions (the
+        // same top-edge spots as in play) — drawn, never
+        // dragged, never selectable.
+        if (rwOn) {
+            EditorSpeedChip(label = "RW", alignEnd = false, topDp = 12)
+        }
+        if (ffOn) {
+            EditorSpeedChip(label = "FF", alignEnd = true, topDp = 12)
+        }
+        if (halfOn) {
+            EditorSpeedChip(label = "½×", alignEnd = true, topDp = 60)
+        }
+        // Hidden chips, with a note (Atomic model): the chips
+        // that are off in Settings → Controls are absent
+        // above, and this pill says so.
+        val hidden = buildList {
+            if (!rwOn) add("Rewind")
+            if (!ffOn) add("Fast-forward")
+            if (!halfOn) add("Half-speed")
+        }
+        if (hidden.isNotEmpty()) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = 12.dp)
+                    .background(Color(0x99000000))
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                ArcadiaBody(
+                    "${hidden.joinToString(" • ")} off — enable in Settings → Controls",
+                    ArcadiaTokens.MistBlue, 12,
+                )
+            }
+        }
+        // ONE resize handle (square, bottom-right corner) on
+        // the SELECTION's bounding box — one simple gesture
+        // for whatever is selected, applied to everything in
+        // it at once. No per-corner handles, no pinch (D-6),
+        // no opacity handle (D-9: the stepper owns opacity).
         val box = selectionBBox(placed, selection.value)
         if (box != null) {
             EditorHandle(
                 box = box,
                 ids = selection.value,
-                round = false,
                 density = density,
                 onDrag = { starts, acc ->
                     val factor = 1f + (acc.x - acc.y) / 400f
@@ -441,38 +624,66 @@ private fun EditorCanvas(
                     selection.value.associateWith { working.value.controlSizeFactor(it) }
                 },
             )
-            EditorHandle(
-                box = box,
-                ids = selection.value,
-                round = true,
-                density = density,
-                onDrag = { starts, acc ->
-                    val next = starts.mapValues { (_, start) -> start + -acc.y / 300f }
-                    working.value = working.value.withControlOpacities(next, pad)
-                },
-                getStarts = {
-                    selection.value.associateWith { working.value.controlOpacity(it) }
-                },
-            )
         }
     }
 }
 
+/** A speed chip as the editor shows it: fixed position,
+ *  drawn only, never interactive. */
+@Composable
+private fun EditorSpeedChip(label: String, alignEnd: Boolean, topDp: Int) {
+    Box(
+        modifier = Modifier
+            .align(if (alignEnd) Alignment.TopEnd else Alignment.TopStart)
+            .padding(
+                start = if (alignEnd) 0.dp else 12.dp,
+                end = if (alignEnd) 12.dp else 0.dp,
+                top = topDp.dp,
+            )
+            .size(width = 64.dp, height = 40.dp)
+            .border(
+                width = 2.dp,
+                color = ArcadiaTokens.BoxWhite,
+                shape = ArcadiaBladeShape,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        AText(
+            text = label,
+            color = ArcadiaTokens.BoxWhite,
+            fontFamily = ArcadiaFonts.headline,
+            fontWeight = FontWeight.Bold,
+            fontStyle = androidx.compose.ui.text.font.FontStyle.Italic,
+            fontSizeSp = 17,
+            textAlign = TextAlign.Center,
+        )
+    }
+}
+
 /**
- * One control on the simulated page: drawn exactly as in play
+ * One control on the game page: drawn exactly as in play
  * (outline-only), moved by dragging it. Pressing selects it —
  * alone, or added to the pair / kept in the group, per the
  * selection mode — and dragging it moves the whole selection.
- * The D-pad drags as one cluster.
+ * The D-pad drags as one cluster. Together ON (the default)
+ * drags the whole action group when an action button is
+ * dragged; Pair mode overrides it with its rolling pair.
+ * The drag clamps to the safe area, and rounds to the 8dp
+ * grid while snap is on (D-8). The size in dp is drawn
+ * inside the control while it is selected (D-7).
  */
 @Composable
 private fun EditorControl(
     placed: PlacedControl,
+    placedAll: List<PlacedControl>,
+    safeBounds: OverlayRect,
     pad: ControllerPad,
     working: MutableState<OverlayLayout>,
     selected: Boolean,
     selection: MutableState<List<String>>,
     pairMode: MutableState<Boolean>,
+    together: MutableState<Boolean>,
+    snapOn: Boolean,
     density: Density,
 ) {
     val wDp = with(density) { (placed.rect.right - placed.rect.left).toDp() }
@@ -504,7 +715,7 @@ private fun EditorControl(
             .offset { IntOffset(placed.rect.left, placed.rect.top) }
             .size(wDp, hDp)
             .semantics { contentDescription = "Overlay control ${placed.id}" }
-            .graphicsLayer { alpha = working.value.controlOpacity(placed.id) }
+            .graphicsLayer { alpha = working.value.opacity }
             .then(
                 if (!selected) Modifier
                 else Modifier.border(2.dp, ArcadiaTokens.BoxWhite),
@@ -526,22 +737,62 @@ private fun EditorControl(
                 var acc = Offset.Zero
                 var movedIds: List<String> = listOf(placed.id)
                 var startOffsets: Map<String, ControlOffset> = emptyMap()
+                // The safe-area drag window for this drag: the
+                // moved controls' union box, clamped to the
+                // safe bounds, in pixels.
+                var minAcc = Offset.Zero
+                var maxAcc = Offset.Zero
                 detectDragGestures(
                     onDragStart = {
-                        movedIds = resolveSelection()
+                        movedIds = when {
+                            pairMode.value -> resolveSelection()
+                            together.value && placed.id in actionGroupIds(pad) ->
+                                actionGroupIds(pad)
+                            placed.id in selection.value -> selection.value
+                            else -> listOf(placed.id)
+                        }
                         startOffsets = movedIds.associateWith {
                             working.value.controlOffset(it)
                         }
                         acc = Offset.Zero
+                        val box = selectionBBox(placedAll, movedIds)
+                        if (box != null) {
+                            minAcc = Offset(
+                                (safeBounds.left - box.left).toFloat(),
+                                (safeBounds.top - box.top).toFloat(),
+                            )
+                            maxAcc = Offset(
+                                (safeBounds.right - box.right).toFloat(),
+                                (safeBounds.bottom - box.bottom).toFloat(),
+                            )
+                        }
                     },
                     onDrag = { _, dragAmount ->
                         acc += dragAmount
+                        // The min/max can invert if the box
+                        // already sits outside the safe area
+                        // (a layout from before the clamp) —
+                        // coerceIn throws on an inverted range,
+                        // so normalise it first.
+                        acc = Offset(
+                            acc.x.coerceIn(
+                                minOf(minAcc.x, maxAcc.x),
+                                maxOf(minAcc.x, maxAcc.x),
+                            ),
+                            acc.y.coerceIn(
+                                minOf(minAcc.y, maxAcc.y),
+                                maxOf(minAcc.y, maxAcc.y),
+                            ),
+                        )
                         val next = movedIds.associateWith { id ->
                             val s = startOffsets[id] ?: ControlOffset()
-                            ControlOffset(
-                                (s.dxDp + acc.x / density.density).roundToInt(),
-                                (s.dyDp + acc.y / density.density).roundToInt(),
-                            )
+                            var dx = (s.dxDp + acc.x / density.density).roundToInt()
+                            var dy = (s.dyDp + acc.y / density.density).roundToInt()
+                            if (snapOn) {
+                                dx = snap8dp(dx)
+                                dy = snap8dp(dy)
+                            }
+                            ControlOffset(dx, dy)
                         }
                         working.value = working.value.withControlOffsets(next, pad)
                     },
@@ -557,6 +808,18 @@ private fun EditorControl(
                 PadRoundButton(spec, wDp, false, {}, interactive = false)
             }
         }
+        // D-7: the size in dp, inside the selected control.
+        if (selected) {
+            AText(
+                text = "${wDp.value.roundToInt()}dp",
+                color = ArcadiaTokens.BoxWhite,
+                fontFamily = ArcadiaFonts.body,
+                fontWeight = FontWeight.Bold,
+                fontStyle = androidx.compose.ui.text.font.FontStyle.Normal,
+                fontSizeSp = 12,
+                textAlign = TextAlign.Center,
+            )
+        }
     }
 }
 
@@ -565,33 +828,28 @@ private fun EditorControl(
  * box. Square, bottom-right: drag to resize the whole
  * selection (each control scales by its own start × the one
  * drag factor, so a pair scales together and keeps its
- * relative layout). Round, bottom-left: drag up/down to fade
- * the whole selection. Both are white outlines on the dark
- * canvas — editor chrome, not buttons.
+ * relative layout). White outline on the dark canvas —
+ * editor chrome, not a button. The corner handle (D-6) —
+ * the stepper in the bottom bar is the other half of it.
  */
 @Composable
 private fun EditorHandle(
     box: OverlayRect,
     ids: List<String>,
-    round: Boolean,
     density: Density,
     onDrag: (starts: Map<String, Float>, acc: Offset) -> Unit,
     getStarts: () -> Map<String, Float>,
 ) {
     val handleDp = 28.dp
-    // Square handle bottom-right, round handle bottom-left of
-    // the selection box; half overhanging its corner.
-    val xPx = if (round) {
-        box.left - with(density) { (handleDp / 2).roundToPx() }
-    } else {
-        box.right - with(density) { (handleDp / 2).roundToPx() }
-    }
+    // Square handle bottom-right of the selection box, half
+    // overhanging its corner.
+    val xPx = box.right - with(density) { (handleDp / 2).roundToPx() }
     val yPx = box.bottom - with(density) { (handleDp / 2).roundToPx() }
     Box(
         modifier = Modifier
             .offset { IntOffset(xPx, yPx) }
             .size(handleDp)
-            .pointerInput(ids, round) {
+            .pointerInput(ids) {
                 var acc = Offset.Zero
                 var starts = emptyMap<String, Float>()
                 detectDragGestures(
@@ -609,19 +867,12 @@ private fun EditorHandle(
     ) {
         Canvas(modifier = Modifier.size(handleDp)) {
             val px = handleDp.toPx()
-            if (round) {
-                drawCircle(
-                    color = Color.White, radius = px / 2f - 2.dp.toPx(),
-                    alpha = 0.95f, style = Stroke(width = 2.dp.toPx()),
-                )
-            } else {
-                drawRect(
-                    color = Color.White,
-                    topLeft = Offset(2.dp.toPx(), 2.dp.toPx()),
-                    size = androidx.compose.ui.geometry.Size(px - 4.dp.toPx(), px - 4.dp.toPx()),
-                    alpha = 0.95f, style = Stroke(width = 2.dp.toPx()),
-                )
-            }
+            drawRect(
+                color = Color.White,
+                topLeft = Offset(2.dp.toPx(), 2.dp.toPx()),
+                size = androidx.compose.ui.geometry.Size(px - 4.dp.toPx(), px - 4.dp.toPx()),
+                alpha = 0.95f, style = Stroke(width = 2.dp.toPx()),
+            )
         }
     }
 }

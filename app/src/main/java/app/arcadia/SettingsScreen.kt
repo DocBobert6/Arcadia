@@ -68,9 +68,20 @@ fun SettingsScreen(
             initialSystem = GameSystem.GENESIS,
             game = null,
             loadLayout = { s -> AppSettings.overlayLayout(context, s) },
-            saveLayout = { s, l -> AppSettings.setOverlayLayout(context, s, l) },
+            saveLayout = { s, l ->
+                // Done-on-default clears the override (v0.3.3):
+                // a default identical to factory stores nothing.
+                if (l.clamped() == OverlayLayout.DEFAULT) {
+                    AppSettings.clearOverlayLayout(context, s)
+                } else {
+                    AppSettings.setOverlayLayout(context, s, l)
+                }
+            },
             resetLayout = { s ->
-                AppSettings.setOverlayLayout(context, s, OverlayLayout.DEFAULT)
+                AppSettings.clearOverlayLayout(context, s)
+            },
+            onFactoryDefault = { s ->
+                AppSettings.clearOverlayLayout(context, s)
             },
             onDone = { page = SettingsPage.CONTROLS },
         )
@@ -149,16 +160,16 @@ private fun SettingsHub(ink: Color, onOpen: (SettingsPage) -> Unit) {
     CheckerStrip()
     Spacer(Modifier.height(6.dp))
     StripedRow {
-        ArcadiaHeadline("Arcadia 0.3.2", ink, 20)
+        ArcadiaHeadline("Arcadia 0.3.3", ink, 20)
     }
     HubRow("Appearance", "Theme, display, CRT shaders", ink) { onOpen(SettingsPage.APPEARANCE) }
     HubRow("Library", "Games folder, covers folder, art cache", ink) { onOpen(SettingsPage.LIBRARY) }
     HubRow("BIOS — Sega CD", "Import BIOS files, per-system status", ink) { onOpen(SettingsPage.BIOS) }
     HubRow("Controls", "Touch overlay, gamepad, haptics", ink) { onOpen(SettingsPage.CONTROLS) }
     HubRow("Audio", "Low-pass, Nuked FM, Butterworth filters", ink) { onOpen(SettingsPage.AUDIO) }
-    HubRow("Cores", "Genesis Plus GX info", ink) { onOpen(SettingsPage.CORES) }
+    HubRow("Cores", "BlastEm + Genesis Plus GX info", ink) { onOpen(SettingsPage.CORES) }
     HubRow("Backup", "What is kept, export settings", ink) { onOpen(SettingsPage.BACKUP) }
-    HubRow("About", "Arcadia 0.3.2, licences, trademark", ink) { onOpen(SettingsPage.ABOUT) }
+    HubRow("About", "Arcadia 0.3.3, licences, trademark", ink) { onOpen(SettingsPage.ABOUT) }
     HubRow("Diagnostics", "Library scan, diagnostics capture", ink) { onOpen(SettingsPage.DIAGNOSTICS) }
     HubRow("Help", "Run setup again", ink) { onOpen(SettingsPage.HELP) }
 }
@@ -412,6 +423,14 @@ private fun SettingsControls(
     var input by remember { mutableStateOf(AppSettings.primaryInput(context)) }
     var haptics by remember { mutableStateOf(AppSettings.hapticsEnabled(context)) }
     var strength by remember { mutableStateOf(AppSettings.hapticsStrength(context)) }
+    // v0.3.3: overlay on/off (D-4, default ON), snap-to-grid
+    // (D-8, default ON, persisted), and the speed-chip toggles
+    // (all OFF by default).
+    var overlayOn by remember { mutableStateOf(AppSettings.overlayEnabled(context)) }
+    var snapOn by remember { mutableStateOf(AppSettings.snapEnabled(context)) }
+    var ffOn by remember { mutableStateOf(AppSettings.ffEnabled(context)) }
+    var rwOn by remember { mutableStateOf(AppSettings.rwEnabled(context)) }
+    var halfOn by remember { mutableStateOf(AppSettings.halfEnabled(context)) }
 
     // v0.3.2: the per-control preview — one player for the
     // preview rows below, created from the application
@@ -457,12 +476,13 @@ private fun SettingsControls(
                 "The console's own pad — D-pad bottom-left, action " +
                     "buttons bottom-right, Start where the hardware " +
                     "has it — drawn outline-only on the edges of the " +
-                    "screen, clear of the game picture. Genesis and " +
-                    "Sega CD use the 6-button pad (X / Y / Z in a row " +
-                    "above A / B / C, Mode on the top edge). Open the " +
-                    "editor below to drag the controls around on a " +
-                    "simulated game page, per console; a game can " +
-                    "have its own layout from its pause menu.",
+                    "screen. Genesis and Sega CD use the 6-button pad " +
+                    "(X / Y / Z in a row above A / B / C, Mode on the " +
+                    "top edge); a game can be switched to the 3-button " +
+                    "pad from its pause menu. Open the editor below " +
+                    "to drag the controls anywhere on the game page, " +
+                    "per console; a game can have its own layout " +
+                    "from its pause menu.",
                 ink,
             )
         }
@@ -472,6 +492,115 @@ private fun SettingsControls(
         onClick = onOpenOverlayEditor,
         modifier = Modifier.fillMaxWidth(),
     )
+    // v0.3.3 (D-4): the overlay on/off — here and in the
+    // pause menu, one global value, default ON.
+    StripedRow {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                ArcadiaHeadline("Overlay on", ink, 20)
+                ArcadiaBody(
+                    "Show the touch overlay while playing. Off " +
+                        "hides it entirely — the game still plays, " +
+                        "and the pause menu still opens with Back.",
+                    ArcadiaTokens.Slate, 13,
+                )
+            }
+            BladeSwitch(checked = overlayOn, onToggle = {
+                overlayOn = it; AppSettings.setOverlayEnabled(context, it)
+            })
+        }
+    }
+    // v0.3.3 (D-8): snap-to-grid in the editor — drags round
+    // to 8dp. On by default, persisted.
+    StripedRow {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                ArcadiaHeadline("Snap to grid", ink, 20)
+                ArcadiaBody(
+                    "Editor drags snap to an 8dp grid, so controls " +
+                        "line up. Off drags freely, to the pixel.",
+                    ArcadiaTokens.Slate, 13,
+                )
+            }
+            BladeSwitch(checked = snapOn, onToggle = {
+                snapOn = it; AppSettings.setSnapEnabled(context, it)
+            })
+        }
+    }
+    // v0.3.3: speed controls — FF / RW / half-speed chips on
+    // the overlay and in the pause menu, each behind its own
+    // toggle, all OFF by default. No haptics on FF/RW.
+    // Rewind is 8/16-bit only: it never appears on Sega CD.
+    StripedRow {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            ArcadiaHeadline("Speed controls", ink, 20)
+            ArcadiaBody(
+                "Hold a chip on the overlay to run it, release to " +
+                    "return to normal speed; the pause menu latches " +
+                    "one instead. Fast-forward runs three frames a " +
+                    "tick, half-speed every other frame, rewind " +
+                    "steps back through the last minute of play.",
+                ink,
+            )
+        }
+    }
+    StripedRow {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                ArcadiaHeadline("Fast-forward", ink, 20)
+                ArcadiaBody("FF chip on the overlay and in the pause menu.", ArcadiaTokens.Slate, 13)
+            }
+            BladeSwitch(checked = ffOn, onToggle = {
+                ffOn = it; AppSettings.setFfEnabled(context, it)
+            })
+        }
+    }
+    StripedRow {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                ArcadiaHeadline("Rewind", ink, 20)
+                ArcadiaBody(
+                    "RW chip on the overlay and in the pause menu. " +
+                        "8/16-bit systems only — never Sega CD.",
+                    ArcadiaTokens.Slate, 13,
+                )
+            }
+            BladeSwitch(checked = rwOn, onToggle = {
+                rwOn = it; AppSettings.setRwEnabled(context, it)
+            })
+        }
+    }
+    StripedRow {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                ArcadiaHeadline("Half-speed", ink, 20)
+                ArcadiaBody("½× chip on the overlay and in the pause menu.", ArcadiaTokens.Slate, 13)
+            }
+            BladeSwitch(checked = halfOn, onToggle = {
+                halfOn = it; AppSettings.setHalfEnabled(context, it)
+            })
+        }
+    }
     // Phase 3 haptics: per CONTROL, not per console (see
     // docs/HAPTICS-PLAN.md). The master toggle, a global
     // strength (0-100, default Light 50) and a per-console
@@ -827,49 +956,33 @@ private fun SettingsAudio(ink: Color, onBack: () -> Unit) {
 
 @Composable
 private fun SettingsCores(ink: Color, onBack: () -> Unit) {
-    val context = LocalContext.current
-    var blastem by remember { mutableStateOf(AppSettings.blastemEnabled(context)) }
-
     SettingsHeading("Cores", ink)
+    // v0.3.3: BlastEm IS the Genesis engine — device-proven
+    // on Robert's Pixel 10a, so the old toggle and the
+    // per-game choice are gone. There is nothing to choose:
+    // Genesis plays on BlastEm, every other system on
+    // Genesis Plus GX. Never Sega CD in v1 (partial CD/32X
+    // coverage, broken audio — GPGX stays the Sega CD engine).
     StripedRow {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            ArcadiaHeadline("${CoreOptions.CORE_NAME} ${CoreOptions.CORE_VERSION}", ink, 20)
+            ArcadiaHeadline("${Cores.BLASTEM_NAME} ${Cores.BLASTEM_VERSION}", ink, 20)
             ArcadiaBody(
-                "The pinned core this build ships (${CoreOptions.CORE_PIN}). " +
-                    "Arcadia is the frontend; it does not fork or rebrand the core.",
+                "The Genesis core — libretro buildbot nightly, Android arm64. " +
+                    "Genesis only, never Sega CD. Arcadia is the frontend; " +
+                    "it does not fork or rebrand the core.",
                 ink,
             )
         }
     }
-    // Phase 3: BlastEm, the Genesis-only accuracy option, behind
-    // its On/Off toggle (default Off). On, a Genesis game offers
-    // a per-game choice on its game page, remembered per game.
-    // Off, BlastEm is hidden and every Genesis game uses Genesis
-    // Plus GX; a game set to BlastEm falls back and picks its
-    // choice back up if the toggle returns. Never Sega CD in v1
-    // (partial CD/32X coverage, broken audio — GPGX stays the
-    // Sega CD engine). Keep-both vs choose-one is Robert's call
-    // after his device test; this toggle only.
     StripedRow {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                ArcadiaHeadline("BlastEm", ink, 20)
-                ArcadiaBody(
-                    "A second Genesis core — the accuracy option. " +
-                        "${Cores.BLASTEM_NAME} ${Cores.BLASTEM_VERSION}, " +
-                        "libretro buildbot nightly, Android arm64. " +
-                        "Genesis only, never Sega CD. Turn it on and each " +
-                        "Genesis game offers a core choice on its game page.",
-                    ArcadiaTokens.Slate, 13,
-                )
-            }
-            BladeSwitch(checked = blastem, onToggle = {
-                blastem = it; AppSettings.setBlastemEnabled(context, it)
-            })
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            ArcadiaHeadline("${CoreOptions.CORE_NAME} ${CoreOptions.CORE_VERSION}", ink, 20)
+            ArcadiaBody(
+                "The core for SG-1000, Master System, Game Gear and Sega CD " +
+                    "(${CoreOptions.CORE_PIN}). Arcadia is the frontend; " +
+                    "it does not fork or rebrand the core.",
+                ink,
+            )
         }
     }
     Spacer(Modifier.height(8.dp))
@@ -899,12 +1012,12 @@ private fun SettingsBackup(ink: Color, onBack: () -> Unit) {
                 put("audioLowpassStrength", AppSettings.lowpassStrength(context))
                 put("audioNukedEnabled", AppSettings.nukedEnabled(context))
                 put("audioButterworthEnabled", AppSettings.butterworthEnabled(context))
-                // v0.3.0: BlastEm toggle, haptics strength, and the
-                // per-console CRT presets. Overlay layouts and
-                // per-game core choices are per-console / per-game
-                // and are not part of this export.
-                put("blastemEnabled", AppSettings.blastemEnabled(context))
-                put("hapticsStrength", AppSettings.hapticsStrength(context))
+                // v0.3.0: haptics strength, and the per-console
+                // CRT presets. Overlay layouts are per-console /
+                // per-game and are not part of this export.
+                // (v0.3.3: the BlastEm toggle is gone — BlastEm
+                // is the Genesis core, not a setting.)
+                                put("hapticsStrength", AppSettings.hapticsStrength(context))
                 for (system in GameSystem.entries) {
                     put(
                         "crt-${system.name}",
@@ -955,7 +1068,7 @@ private fun SettingsAbout(ink: Color, onBack: () -> Unit) {
     SettingsHeading("About", ink)
     StripedRow {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            ArcadiaHeadline("Arcadia 0.3.2", ink, 20)
+            ArcadiaHeadline("Arcadia 0.3.3", ink, 20)
             ArcadiaBody(
                 "Arcadia is unofficial and is not affiliated with or endorsed by Sega. " +
                     "Sega, Genesis, Mega Drive, Master System, Game Gear, Sega CD and " +
@@ -964,9 +1077,9 @@ private fun SettingsAbout(ink: Color, onBack: () -> Unit) {
                 ink,
             )
             ArcadiaBody(
-                "Core: ${CoreOptions.CORE_NAME} ${CoreOptions.CORE_VERSION} " +
-                    "(${CoreOptions.CORE_PIN}). " +
-                    "Second core: ${Cores.BLASTEM_NAME} ${Cores.BLASTEM_VERSION}.",
+                "Genesis core: ${Cores.BLASTEM_NAME} ${Cores.BLASTEM_VERSION}. " +
+                    "Other systems: ${CoreOptions.CORE_NAME} ${CoreOptions.CORE_VERSION} " +
+                    "(${CoreOptions.CORE_PIN}).",
                 ink,
             )
         }

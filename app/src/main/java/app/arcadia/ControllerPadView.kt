@@ -40,7 +40,7 @@ import androidx.compose.ui.unit.sp
  * opposite edge), sinks the outline inward a couple of dp, and
  * thickens the inner edge — a physical button going down, not
  * a flat colour flash. The same drawing is used in-game and in
- * the editor's simulated game page.
+ * the editor, over the real paused game.
  *
  * v0.3.2 polish (Robert 2026-12-01 11:05 — "refine and
  * perfect"): one stroke family for every control (the D-pad

@@ -118,22 +118,28 @@ class ControllerPadTest {
     }
 
     @Test
-    fun genesisRowsAreSmallerAndDragLessFarLeft() {
+    fun genesisRowsAreSmaller() {
         // Three-wide rows cannot hold full-size buttons at the
-        // largest scale in the 572px pillar, nor drag -60dp.
+        // largest scale in the 572px pillar. v0.3.3 (D-5): the
+        // old -20dp leftward narrowing is gone with the picture
+        // clamps — every pad drags the same full range now.
         for (pad in listOf(ControllerPad.GENESIS_THREE, ControllerPad.GENESIS_SIX)) {
             assertEquals(0.8f, pad.buttonSizeFactor, 0f)
-            assertEquals(-20, pad.actionDxMinDp)
         }
-        // The 2-button consoles keep the full range.
         for (pad in listOf(
             ControllerPad.MASTER_SYSTEM,
             ControllerPad.GAME_GEAR,
             ControllerPad.SG1000,
         )) {
             assertEquals(1.0f, pad.buttonSizeFactor, 0f)
-            assertEquals(-60, pad.actionDxMinDp)
         }
+        // ...and the model proves it: a Genesis button dragged
+        // hard left reaches the shared ACTION_DX_MIN.
+        assertEquals(
+            ControlOffset(OverlayLayout.ACTION_DX_MIN, 0),
+            OverlayLayout().withControlOffset("b", -500, 0, ControllerPad.GENESIS_SIX)
+                .totalOffset("b", ControllerPad.GENESIS_SIX),
+        )
     }
 
     @Test

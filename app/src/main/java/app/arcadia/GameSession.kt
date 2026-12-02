@@ -9,6 +9,18 @@ import java.io.File
 import java.security.MessageDigest
 
 /**
+ * Playback speed (v0.3.3). NORMAL is full speed; FAST_FORWARD
+ * runs extra frames per tick; HALF_SPEED runs every other
+ * frame; REWIND steps backwards through saved states while
+ * held. No haptics on any of them (utility controls — the
+ * plan's rule, matching Poing). The UI owns the mode: overlay
+ * chips hold it while pressed, the pause menu latches it.
+ */
+enum class SpeedMode {
+    NORMAL, FAST_FORWARD, HALF_SPEED, REWIND,
+}
+
+/**
  * One game session: owns the native core lifetime, the render loop
  * and the audio loop. The UI (GameScreen) owns the input mask and
  * the pause menu; this class owns everything that must stop and
@@ -38,6 +50,21 @@ class GameSession(
         private set
     @Volatile var paused = false
     @Volatile var inputMask = 0
+    /** Playback speed (v0.3.3): the UI writes this, the
+     *  render loop reads it. Volatile — written on the UI
+     *  thread, read on the render thread. */
+    @Volatile var speedMode = SpeedMode.NORMAL
+
+    /** Rewind ring (v0.3.3): serialized states, one every
+     *  30 frames (~0.5 s), newest last, capped at 120
+     *  (~60 s of play). Only filled while playing at normal
+     *  speed, and only on 8/16-bit systems — Sega CD state
+     *  does not rewind (the CD keeps its own time), so its
+     *  RW chip is never offered. A serialize is tens of KB
+     *  on these cores; the ring stays small. */
+    private val rewindSnapshots = ArrayDeque<ByteArray>()
+    /** Half-speed alternator: run a frame on alternate ticks. */
+    private var halfTick = false
 
     private var renderThread: Thread? = null
     private var audioThread: Thread? = null
@@ -165,68 +192,43 @@ class GameSession(
         while (running) {
             val t0 = System.nanoTime()
             if (!paused) {
-                Bridge.nativeSetInput(inputMask)
-                Bridge.nativeRunFrame()
-                // Wedge instrumentation (v0.1.2 diagnosis): one
-                // line per retro_run() return — frame count, wall
-                // time, and whether the video callback delivered a
-                // new frame. A wedge shows up as the log simply
-                // stopping at the frame where retro_run never
-                // returned. The ~0.5 s of audio then silence is the
-                // same wedge, not an audio bug — no separate audio
-                // fix is needed.
-                frameCount++
-                DiagnosticsCapture.noteFrame(frameCount)
-                val packed = Bridge.nativeGetFrame(pixels)
-                if (packed != 0) {
-                    val w = packed ushr 16
-                    val h = packed and 0xFFFF
-                    view.setFrame(pixels, w, h)
-                    // v0.1.7 content probe: the v0.1.6 report
-                    // logged frame SIZE but not frame CONTENT, so
-                    // it could not tell a never-booted core
-                    // (all-zero pixels) from a downstream display
-                    // fault. Probe frame 1 and every 30th frame:
-                    // one pass over the buffer, mean/max
-                    // brightness (0-255, mean of R+G+B per pixel).
-                    // Capture-gated — zero cost when the capture
-                    // is off.
-                    if (DiagnosticsCapture.isCapturing &&
-                        (frameCount == 1 || frameCount % 30 == 0)
-                    ) {
-                        var sum = 0L
-                        var max = 0
-                        val count = w * h
-                        for (i in 0 until count) {
-                            val p = pixels[i]
-                            val b = (
-                                ((p ushr 16) and 0xFF) +
-                                    ((p ushr 8) and 0xFF) +
-                                    (p and 0xFF)
-                                ) / 3
-                            sum += b
-                            if (b > max) max = b
-                        }
-                        DiagnosticsCapture.notePixelStats(
-                            frameCount, (sum / count).toInt(), max,
-                        )
+                when (speedMode) {
+                    SpeedMode.NORMAL -> runOneFrame()
+                    SpeedMode.FAST_FORWARD -> {
+                        // Three frames per tick, no pacing
+                        // sleep: the core runs ahead as fast
+                        // as it can. Audio is drained, not
+                        // written, while this lasts.
+                        repeat(3) { runOneFrame() }
                     }
-                    DiagnosticsCapture.logD(
-                        "frame=$frameCount retro_run returned " +
-                            "t=${SystemClock.elapsedRealtime()} new-frame ${w}x$h",
-                    )
-                } else {
-                    DiagnosticsCapture.logD(
-                        "frame=$frameCount retro_run returned " +
-                            "t=${SystemClock.elapsedRealtime()} no-new-frame",
-                    )
+                    SpeedMode.HALF_SPEED -> {
+                        // Every other tick runs a frame; the
+                        // in-between ticks just pace.
+                        halfTick = !halfTick
+                        if (halfTick) runOneFrame()
+                    }
+                    SpeedMode.REWIND -> rewindOneStep()
+                }
+                // Snapshot for rewind, at normal speed only,
+                // and never on Sega CD (see the ring above).
+                if (speedMode == SpeedMode.NORMAL &&
+                    entry.system != GameSystem.SEGA_CD &&
+                    frameCount % 30 == 0
+                ) {
+                    takeRewindSnapshot()
                 }
             }
             val elapsedMs = (System.nanoTime() - t0) / 1_000_000.0
             if (elapsedMs > SLOW_FRAME_MS) {
                 DiagnosticsCapture.logW("frame=$frameCount slow: ${"%.1f".format(elapsedMs)}ms")
             }
-            val sleepMs = (frameMs - elapsedMs).toLong()
+            // No pacing sleep while fast-forwarding — the
+            // point is to run ahead.
+            val sleepMs = if (speedMode == SpeedMode.FAST_FORWARD) {
+                0L
+            } else {
+                (frameMs - elapsedMs).toLong()
+            }
             if (sleepMs > 0) {
                 try {
                     Thread.sleep(sleepMs)
@@ -236,6 +238,96 @@ class GameSession(
             }
         }
         DiagnosticsCapture.logI("render loop exited after $frameCount frames")
+    }
+
+    /** One emulated frame: input in, core stepped, the new
+     *  frame (when there is one) handed to the view. */
+    private fun runOneFrame(mask: Int = inputMask) {
+        Bridge.nativeSetInput(mask)
+        Bridge.nativeRunFrame()
+        // Wedge instrumentation (v0.1.2 diagnosis): one
+        // line per retro_run() return — frame count, wall
+        // time, and whether the video callback delivered a
+        // new frame. A wedge shows up as the log simply
+        // stopping at the frame where retro_run never
+        // returned. The ~0.5 s of audio then silence is the
+        // same wedge, not an audio bug — no separate audio
+        // fix is needed.
+        frameCount++
+        DiagnosticsCapture.noteFrame(frameCount)
+        val packed = Bridge.nativeGetFrame(pixels)
+        if (packed != 0) {
+            val w = packed ushr 16
+            val h = packed and 0xFFFF
+            view.setFrame(pixels, w, h)
+            // v0.1.7 content probe: the v0.1.6 report
+            // logged frame SIZE but not frame CONTENT, so
+            // it could not tell a never-booted core
+            // (all-zero pixels) from a downstream display
+            // fault. Probe frame 1 and every 30th frame:
+            // one pass over the buffer, mean/max
+            // brightness (0-255, mean of R+G+B per pixel).
+            // Capture-gated — zero cost when the capture
+            // is off.
+            if (DiagnosticsCapture.isCapturing &&
+                (frameCount == 1 || frameCount % 30 == 0)
+            ) {
+                var sum = 0L
+                var max = 0
+                val count = w * h
+                for (i in 0 until count) {
+                    val p = pixels[i]
+                    val b = (
+                        ((p ushr 16) and 0xFF) +
+                            ((p ushr 8) and 0xFF) +
+                            (p and 0xFF)
+                        ) / 3
+                    sum += b
+                    if (b > max) max = b
+                }
+                DiagnosticsCapture.notePixelStats(
+                    frameCount, (sum / count).toInt(), max,
+                )
+            }
+            DiagnosticsCapture.logD(
+                "frame=$frameCount retro_run returned " +
+                    "t=${SystemClock.elapsedRealtime()} new-frame ${w}x$h",
+            )
+        } else {
+            DiagnosticsCapture.logD(
+                "frame=$frameCount retro_run returned " +
+                    "t=${SystemClock.elapsedRealtime()} no-new-frame",
+            )
+        }
+    }
+
+    /** One rewind step: pop the newest saved state and
+     *  restore it, then run one frame with no input so the
+     *  view shows the rewound state. An empty ring (or a
+     *  bad snapshot) just holds the current frame. */
+    private fun rewindOneStep() {
+        val snapshot = rewindSnapshots.removeLastOrNull() ?: return
+        try {
+            if (Bridge.nativeUnserialize(snapshot)) {
+                runOneFrame(0)
+            }
+        } catch (_: Throwable) {
+            /* a bad snapshot skips a step, never a crash */
+        }
+    }
+
+    /** Save the current state into the rewind ring, capped
+     *  at 120 snapshots (~60 s of play). Best-effort: a
+     *  failed serialize just skips that half-second. */
+    private fun takeRewindSnapshot() {
+        try {
+            val data = Bridge.nativeSerialize() ?: return
+            if (data.isEmpty()) return
+            rewindSnapshots.addLast(data)
+            while (rewindSnapshots.size > 120) rewindSnapshots.removeFirst()
+        } catch (_: Throwable) {
+            /* snapshots are best-effort */
+        }
     }
 
     private fun startAudio() {
@@ -283,6 +375,17 @@ class GameSession(
                     continue
                 }
                 val n = try { Bridge.nativeReadAudio(audioBuf, audioBuf.size) } catch (_: Throwable) { 0 }
+                if (speedMode != SpeedMode.NORMAL) {
+                    // Fast-forward / half-speed / rewind: drain
+                    // the core's audio without writing it — the
+                    // track cannot keep up with FF, half-speed
+                    // audio runs at the wrong rate, and rewind
+                    // audio is nonsense. Silence, not a backlog.
+                    if (n <= 0) {
+                        try { Thread.sleep(5) } catch (_: InterruptedException) { break }
+                    }
+                    continue
+                }
                 if (n > 0) {
                     DiagnosticsCapture.noteAudioSamples(n)
                     // v0.1.7 content probe: max |sample| and
