@@ -527,17 +527,21 @@ private fun EditorCanvas(
     var canvasSize by remember { mutableStateOf(IntSize.Zero) }
     // Safe-area drag bounds (Atomic model): the safe drawing
     // area — cutout + status / nav bars — in pixels.
+    // WindowInsets.safeDrawing is a @Composable property, so
+    // it is read here in composable scope; the plain
+    // getLeft/getTop/getRight/getBottom calls run inside
+    // remember.
+    val safeDrawing = WindowInsets.safeDrawing
     val layoutDirection = LocalLayoutDirection.current
-    val safeBounds = remember(canvasSize) {
+    val safeBounds = remember(canvasSize, safeDrawing) {
         if (canvasSize.width <= 0 || canvasSize.height <= 0) {
             OverlayRect(0, 0, 0, 0)
         } else {
-            val insets = WindowInsets.safeDrawing
             OverlayRect(
-                insets.getLeft(density, layoutDirection),
-                insets.getTop(density),
-                canvasSize.width - insets.getRight(density, layoutDirection),
-                canvasSize.height - insets.getBottom(density),
+                safeDrawing.getLeft(density, layoutDirection),
+                safeDrawing.getTop(density),
+                canvasSize.width - safeDrawing.getRight(density, layoutDirection),
+                canvasSize.height - safeDrawing.getBottom(density),
             )
         }
     }
@@ -573,13 +577,22 @@ private fun EditorCanvas(
         // same top-edge spots as in play) — drawn, never
         // dragged, never selectable.
         if (rwOn) {
-            EditorSpeedChip(label = "RW", alignEnd = false, topDp = 12)
+            EditorSpeedChip(
+                "RW",
+                Modifier.align(Alignment.TopStart).padding(start = 12.dp, top = 12.dp),
+            )
         }
         if (ffOn) {
-            EditorSpeedChip(label = "FF", alignEnd = true, topDp = 12)
+            EditorSpeedChip(
+                "FF",
+                Modifier.align(Alignment.TopEnd).padding(end = 12.dp, top = 12.dp),
+            )
         }
         if (halfOn) {
-            EditorSpeedChip(label = "½×", alignEnd = true, topDp = 60)
+            EditorSpeedChip(
+                "½×",
+                Modifier.align(Alignment.TopEnd).padding(end = 12.dp, top = 60.dp),
+            )
         }
         // Hidden chips, with a note (Atomic model): the chips
         // that are off in Settings → Controls are absent
@@ -631,15 +644,9 @@ private fun EditorCanvas(
 /** A speed chip as the editor shows it: fixed position,
  *  drawn only, never interactive. */
 @Composable
-private fun EditorSpeedChip(label: String, alignEnd: Boolean, topDp: Int) {
+private fun EditorSpeedChip(label: String, modifier: Modifier = Modifier) {
     Box(
-        modifier = Modifier
-            .align(if (alignEnd) Alignment.TopEnd else Alignment.TopStart)
-            .padding(
-                start = if (alignEnd) 0.dp else 12.dp,
-                end = if (alignEnd) 12.dp else 0.dp,
-                top = topDp.dp,
-            )
+        modifier = modifier
             .size(width = 64.dp, height = 40.dp)
             .border(
                 width = 2.dp,
