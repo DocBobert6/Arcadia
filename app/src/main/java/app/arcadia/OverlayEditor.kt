@@ -148,7 +148,14 @@ fun selectionBBox(placed: List<PlacedControl>, ids: List<String>): OverlayRect? 
 }
 
 /** Snap a dp offset to the 8dp grid (D-8). */
-fun snap8dp(value: Int): Int = (value / 8f).roundToInt() * 8
+// Snap to the nearest 8dp grid point, ties away from zero
+// (-12 -> -16, exactly as +12 -> +16). roundToInt() rounds
+// ties toward +infinity on the JVM, which would snap -12 to
+// -8 — asymmetric, and a drag left would not mirror a drag
+// right. Integer arithmetic: shift by half a cell, truncate,
+// scale back.
+fun snap8dp(value: Int): Int =
+    ((value + if (value >= 0) 4 else -4) / 8) * 8
 
 @Composable
 fun OverlayEditorScreen(

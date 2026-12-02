@@ -129,11 +129,12 @@ class ArcadiaUiTest {
         }
         // The title appears twice: the cover panel and the headline.
         // The spec-strip core value is NOT uppercased (it is a fact,
-        // not a headline), so it reads "Genesis Plus GX".
+        // not a headline), so it reads "BlastEm nightly 2026-12-01"
+        // — v0.3.3: BlastEm is the Genesis core, not Genesis Plus GX.
         composeRule.onAllNodesWithText("SONIC THE HEDGEHOG 2").assertCountEquals(2)
         composeRule.onAllNodesWithText("PLAY").assertCountEquals(1)
         composeRule.onAllNodesWithText("BACK TO SHELF").assertCountEquals(1)
-        composeRule.onAllNodesWithText("Genesis Plus GX").assertCountEquals(1)
+        composeRule.onAllNodesWithText("BlastEm").assertCountEquals(1)
         // v0.2.2: the diagnostics capture moved off the game page —
         // it pushed PLAY below the fold. It lives in Settings →
         // Diagnostics and in the pause menu now.

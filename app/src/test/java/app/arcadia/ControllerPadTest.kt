@@ -137,7 +137,7 @@ class ControllerPadTest {
         // hard left reaches the shared ACTION_DX_MIN.
         assertEquals(
             ControlOffset(OverlayLayout.ACTION_DX_MIN, 0),
-            OverlayLayout().withControlOffset("b", -500, 0, ControllerPad.GENESIS_SIX)
+            OverlayLayout().withControlOffset("b", -900, 0, ControllerPad.GENESIS_SIX)
                 .totalOffset("b", ControllerPad.GENESIS_SIX),
         )
     }

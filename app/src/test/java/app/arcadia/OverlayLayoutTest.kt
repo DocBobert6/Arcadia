@@ -152,7 +152,7 @@ class OverlayLayoutTest {
 
     @Test
     fun clampingHoldsEveryRange() {
-        val wild = OverlayLayout(500, -500, -500, 500, 3f, 5f).clamped()
+        val wild = OverlayLayout(900, -500, -900, 500, 3f, 5f).clamped()
         assertEquals(OverlayLayout.DPAD_DX_MAX, wild.dpadDxDp)
         assertEquals(OverlayLayout.DY_MIN, wild.dpadDyDp)
         assertEquals(OverlayLayout.ACTION_DX_MIN, wild.actionDxDp)
@@ -199,15 +199,15 @@ class OverlayLayoutTest {
         // gone with the picture clamps — every pad drags the
         // same full range, left to the screen edge.
         val pad = ControllerPad.GENESIS_SIX
-        val layout = OverlayLayout(actionDxDp = -500).clamped(pad)
+        val layout = OverlayLayout(actionDxDp = -900).clamped(pad)
         assertEquals(OverlayLayout.ACTION_DX_MIN, layout.actionDxDp)
         assertEquals(
             ControlOffset(OverlayLayout.ACTION_DX_MIN, 0),
             OverlayLayout(actionDxDp = -60)
-                .withControlOffset("b", -500, 0, pad)
+                .withControlOffset("b", -900, 0, pad)
                 .totalOffset("b", pad),
         )
-        val sms = OverlayLayout(actionDxDp = -500).clamped(ControllerPad.MASTER_SYSTEM)
+        val sms = OverlayLayout(actionDxDp = -900).clamped(ControllerPad.MASTER_SYSTEM)
         assertEquals(OverlayLayout.ACTION_DX_MIN, sms.actionDxDp)
     }
 
