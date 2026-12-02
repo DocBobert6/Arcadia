@@ -1,3 +1,83 @@
+# Arcadia 0.3.3 — Overlay parity alignment + speed controls
+
+Robert's ten parity decisions (2026-12-01, one at a time) bring
+Arcadia's overlay in line with the other apps — plus the controls
+build that was already queued: fast-forward / rewind / half-speed,
+the per-game Genesis 3/6 pad switch, BlastEm as the Genesis core,
+and the CRT rename. The editor's simulated stand-in frame is gone:
+it now sits over the real paused game.
+
+## What is new
+
+- **Speed controls: fast-forward, rewind, half-speed.** Settings
+  → Controls holds three toggles, all OFF by default. When
+  enabled, the chips appear in the pause menu and on the overlay.
+  On the overlay they are hold-to-run (press = the mode, release
+  = normal speed); in the pause menu they latch and resume the
+  game. No haptics on fast-forward or rewind. Rewind is 8/16-bit
+  only — never Sega CD.
+- **Per-game Genesis 3/6-button pad switch.** The plan promised
+  it and it was never built — Genesis always forced the 6-button
+  pad. Now the pause menu has a Pad switch (with a switch haptic):
+  Genesis defaults to the 6-button pad, a game can be set to
+  3-button, and the choice is remembered per game.
+- **Manual overlay on/off, in Settings and in the pause menu.**
+  Default ON. This replaces the three-way visibility setting,
+  which is out.
+- **Editor over the real paused game.** The simulated stand-in
+  frame goes. Buttons drag anywhere on screen — even over the
+  game picture. Resize gets both the corner handle and the
+  stepper — no pinch. Size reads in dp inside the selected
+  control. Opacity is a whole-layout stepper, 0–100 in steps of
+  5 — per-control opacity and the 0.30 floor go, and at 0 a
+  control is invisible AND untouchable. Snap-to-grid is 8dp, on
+  by default, with a persisted toggle in Settings. Together
+  groups by default each time the editor opens and is
+  session-only, never persisted. "Save" is now "Done". Saving a
+  per-game layout identical to the console default clears the
+  override instead of storing it, and "Factory default" clears a
+  customised console default. The status bar hides while the
+  editor is open. Drags respect the safe area around cutouts.
+  Speed chips enabled in Settings appear at the top of the
+  editor; hidden ones are hidden with a note, not shown as
+  samples.
+- **BlastEm is the Genesis core.** Device-proven on Robert's
+  Pixel 10a (Sonic 2, full speed), BlastEm is now the Genesis
+  core for every Genesis game — no toggle, no per-game core
+  choice. Genesis Plus GX remains the engine for SG-1000, Master
+  System, Game Gear and Sega CD.
+- **CRT presets renamed.** Ember (SG-1000 / Master System),
+  Beacon (Genesis), Matinee (Sega CD), Frost (Game Gear LCD) —
+  labels and Settings descriptions only, no shader changes.
+
+## What is unchanged
+
+Same core pins (Genesis Plus GX, BlastEm nightly 2026-12-01),
+same audio, same per-control haptics, same 5-step onboarding,
+same box-art fetch, same diagnostics capture, same Velocity Blue
+app UI. MainMenu is abandoned as an app and is no longer a
+reference for anything. The gamepad merge (input merges with
+touch, overlay stays) is plan-only in this build — no gamepad
+code ships yet; whether "gamepad connected = overlay haptics
+off" still holds is an open question for the gamepad build.
+
+## Device check for Robert
+
+- Settings → Controls: turn the three speed toggles on — RW /
+  FF / ½× chips appear in the pause menu and on the overlay,
+  and fast-forward / rewind / half-speed work in play.
+- Genesis game pause menu: Pad 6-button / 3-button switch —
+  the choice sticks per game.
+- Overlay toggle in Settings and in the pause menu; default ON.
+- Snap on, with its toggle; Together grouped by default each
+  time the editor opens.
+- Editor opens over the real paused game; buttons drag over the
+  picture; corner handle + stepper resize, no pinch; dp readout
+  inside the selected control; opacity stepper 0–100.
+- Sonic 2 on BlastEm (the default core) at full speed.
+- CRT names Ember / Beacon / Matinee / Frost in Settings.
+- Haptics preview in Settings still works.
+
 # Arcadia 0.3.2 — Haptics that fire, the overlay perfected, group/pair editing
 
 Robert's verdict on v0.3.1 (2026-12-01): "Still no haptics." — and the
