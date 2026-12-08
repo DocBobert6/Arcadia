@@ -149,10 +149,98 @@ class ArcadiaUiTest {
         // "SETTINGS" appears twice: the page heading and the rail.
         composeRule.onAllNodesWithText("SETTINGS").assertCountEquals(2)
         composeRule.onAllNodesWithText("ABOUT").assertCountEquals(1)
-        composeRule.onAllNodesWithText("ARCADIA 0.3.3").assertCountEquals(1)
+        composeRule.onAllNodesWithText("ARCADIA 0.3.4").assertCountEquals(1)
         composeRule.onAllNodesWithText("BIOS — SEGA CD").assertCountEquals(1)
         composeRule.onAllNodesWithText("AUDIO").assertCountEquals(1)
         composeRule.onAllNodesWithText("DIAGNOSTICS").assertCountEquals(1)
+    }
+
+    // v0.3.4 (R-1/R-5/R-6): Haptics and Box art gain hub rows
+    // of their own; Cores and Help fold into About and lose
+    // theirs. Hub order: Appearance, Library, Box art, BIOS,
+    // Controls, Haptics, Audio, Backup, About, Diagnostics.
+    @Test
+    fun settingsHubHasHapticsAndBoxArtNoCoresOrHelp() {
+        composeRule.setContent {
+            SettingsScreen(onBack = {}, onSearch = {})
+        }
+        composeRule.onAllNodesWithText("HAPTICS").assertCountEquals(1)
+        composeRule.onAllNodesWithText("BOX ART").assertCountEquals(1)
+        composeRule.onAllNodesWithText("CORES").assertCountEquals(0)
+        composeRule.onAllNodesWithText("HELP").assertCountEquals(0)
+        composeRule.onAllNodesWithText("CONTROLS").assertCountEquals(1)
+    }
+
+    @Test
+    fun settingsHapticsPageHasPreviewsAndOverrides() {
+        // v0.3.4 (R-1): the Haptics page holds the master switch,
+        // the strength slider, all 13 per-control preview rows
+        // and the 5 per-console overrides — moved whole from
+        // Controls, not deleted. Top AND bottom Back blades.
+        composeRule.setContent {
+            SettingsScreen(onBack = {}, onSearch = {})
+        }
+        composeRule.onAllNodesWithText("OPEN")[5].performClick()
+        composeRule.waitForIdle()
+        composeRule.onAllNodesWithText("TRY EACH CONTROL").assertCountEquals(1)
+        composeRule.onAllNodesWithText("HAPTICS STRENGTH").assertCountEquals(1)
+        composeRule.onAllNodesWithText("FEEL IT").assertCountEquals(13)
+        composeRule.onAllNodesWithText("BACK TO SETTINGS").assertCountEquals(2)
+    }
+
+    @Test
+    fun settingsCrtPageHasFiveSystems() {
+        // v0.3.4 (R-4): the CRT rows live on their own sub-page
+        // off Appearance — five systems, Off vs its era preset,
+        // no description paragraphs (the names carry it).
+        composeRule.setContent {
+            SettingsScreen(onBack = {}, onSearch = {})
+        }
+        composeRule.onAllNodesWithText("OPEN")[0].performClick()
+        composeRule.waitForIdle()
+        composeRule.onAllNodesWithText("CRT SHADER").assertCountEquals(1)
+        composeRule.onAllNodesWithText("OPEN")[0].performClick()
+        composeRule.waitForIdle()
+        composeRule.onAllNodesWithText("EMBER").assertCountEquals(1)
+        composeRule.onAllNodesWithText("BEACON").assertCountEquals(1)
+        composeRule.onAllNodesWithText("MATINEE").assertCountEquals(1)
+        composeRule.onAllNodesWithText("FROST").assertCountEquals(1)
+        composeRule.onAllNodesWithText("OFF — SHARP").assertCountEquals(5)
+        composeRule.onAllNodesWithText("BACK TO SETTINGS").assertCountEquals(2)
+    }
+
+    @Test
+    fun settingsBoxArtPageHasCache() {
+        // v0.3.4 (R-5): Box art is its own hub page off Library
+        // — the source choices, the covers folder picker and the
+        // art cache all moved with it.
+        composeRule.setContent {
+            SettingsScreen(onBack = {}, onSearch = {})
+        }
+        composeRule.onAllNodesWithText("OPEN")[1].performClick()
+        composeRule.waitForIdle()
+        composeRule.onAllNodesWithText("BOX ART").assertCountEquals(1)
+        composeRule.onAllNodesWithText("OPEN")[0].performClick()
+        composeRule.waitForIdle()
+        composeRule.onAllNodesWithText("ART CACHE").assertCountEquals(1)
+        composeRule.onAllNodesWithText("CLEAR ART CACHE").assertCountEquals(1)
+        composeRule.onAllNodesWithText("BACK TO SETTINGS").assertCountEquals(2)
+    }
+
+    @Test
+    fun settingsAboutHoldsCoresAndHelp() {
+        // v0.3.4 (R-6): the Cores info blocks and the Help
+        // "Run setup again" action fold into About — no hub
+        // rows spent on either any more.
+        composeRule.setContent {
+            SettingsScreen(onBack = {}, onSearch = {})
+        }
+        composeRule.onAllNodesWithText("OPEN")[8].performClick()
+        composeRule.waitForIdle()
+        composeRule.onAllNodesWithText("BLASTEM NIGHTLY 2026-12-01").assertCountEquals(1)
+        composeRule.onAllNodesWithText("GENESIS PLUS GX V1.7.4").assertCountEquals(1)
+        composeRule.onAllNodesWithText("RUN SETUP AGAIN").assertCountEquals(2)
+        composeRule.onAllNodesWithText("BACK TO SETTINGS").assertCountEquals(2)
     }
 
     // One test per step: createComposeRule's setContent can only

@@ -1,3 +1,80 @@
+# Arcadia 0.3.4 — Settings, reorganised + compacted
+
+Robert's word (2026-12-08): build all twelve recommendations from the
+UI compactness + Settings organisation audit. Settings gets
+reorganised — Haptics, CRT shader and Box art each get their own
+page, Cores and Help fold into About — and compacted: denser switch
+rows, smaller block headlines, a Back blade at the top of every
+sub-page. The editor's two measured squeezes are fixed, the game
+page's action row is aligned, and onboarding Step 2 collapses to
+one summary line. Nothing about how games play changes.
+
+## What is new
+
+- **Haptics gets its own Settings page.** The master switch, the
+  strength slider, all 13 per-control preview rows ("Feel it") and
+  the 5 per-console overrides move out of Controls into a Haptics
+  page on the hub — moved whole, not deleted; the preview still
+  bypasses the master switch so the motor itself can be tested.
+  Controls keeps input selection, overlay editing, snap and the
+  speed controls, and links to Haptics.
+- **CRT shader gets its own sub-page.** The five per-system rows
+  move off Appearance into Settings → Appearance → CRT shader —
+  one compact row per console, Off vs its era preset (Ember,
+  Beacon, Matinee, Frost), the long descriptions dropped because
+  the preset names carry the identity now. Appearance is theme,
+  integer scaling and the link.
+- **Box art gets its own hub page.** Library had two headings on
+  one page, the only page that did. Box art — source choices,
+  covers folder, art cache — is its own page now; Library keeps
+  the games folder and links to it.
+- **Cores and Help fold into About.** Two info blocks and one
+  action were spending two hub rows; they live in About now, and
+  the hub drops the two thinnest pages.
+- **Back blade at the top of every Settings sub-page.** Exiting a
+  page no longer needs a scroll to the bottom — Controls was ~33
+  blocks deep. The bottom Back blade stays too.
+- **Denser rows, smaller block headlines.** Switch-only and
+  slider-only rows use an 8dp dense row (the labels stay 20sp /
+  13sp — only the air goes); block headlines trim 20sp → 18sp,
+  page headings stay 26sp. Same Velocity Blue UI throughout:
+  blades, 45° cuts, Barlow Condensed, left rail, checker strip.
+- **Editor bars fixed.** The top bar's Back / Reset /
+  Factory-default and the bottom bar's blades are the compact
+  34dp form now — the measured 1dp over-constraint in the bottom
+  row and the squeeze in the top bar are gone. The pause blade is
+  untouched.
+- **Game page action row aligned.** "Back to shelf" is the same
+  44dp height as PLAY, and the body line restating the spec strip
+  ("Plays with …") is cut.
+- **Onboarding Step 2, one summary line.** The per-system count
+  lines collapse to one line ("12 games · 3 systems" style), and
+  the Display step's integer-scaling row uses the dense row. Every
+  step still fits with no scroll.
+
+## What is unchanged
+
+Same core pins (Genesis Plus GX, BlastEm nightly 2026-12-01), same
+audio, same per-control haptics engine (only moved), same 5-step
+onboarding, same box-art fetch, same diagnostics capture, same
+Velocity Blue app UI. The gamepad build is still next and still
+plan-only — no gamepad code ships yet.
+
+## Device check for Robert
+
+- Uninstall v0.3.3 first (fresh debug cert), then install 0.3.4.
+- Settings hub: Appearance, Library, Box art, BIOS, Controls,
+  Haptics, Audio, Backup, About, Diagnostics — no Cores, no Help.
+- Haptics page: master switch, strength, all 13 "Feel it" rows,
+  5 per-console overrides; a preview row still feels the control.
+- Top Back blade on every sub-page; switch rows denser with no
+  legibility loss; CRT on its own sub-page; Library one heading,
+  Box art its own page; Cores and Help in About.
+- Editor bars fit with no squeeze; game-page action row aligned;
+  block headlines smaller than page headings; onboarding still
+  fits every step with no scroll.
+- Sonic 2 still plays.
+
 # Arcadia 0.3.3 — Overlay parity alignment + speed controls
 
 Robert's ten parity decisions (2026-12-01, one at a time) bring

@@ -212,18 +212,12 @@ fun GamePage(
                     listOf(
                         "System" to entry.system.label,
                         // Short core name: the strip's columns are
-                        // equal-weighted and truncate, so the full
-                        // "Genesis Plus GX v1.7.4" lives in the
-                        // line below instead.
+                        // equal-weighted and truncate — the full
+                        // core name lives in Settings → About.
                         "Core" to if (coreId == Cores.BLASTEM_ID) Cores.BLASTEM_NAME else Cores.GPGX_NAME,
                         "File" to entry.fileName,
                         "Size" to formatSize(entry.sizeBytes),
                     ),
-                )
-                ArcadiaBody(
-                    "Plays with ${Cores.displayName(coreId)}. " +
-                        "Saves and save states are kept per game.",
-                    ArcadiaTokens.Slate,
                 )
                 ArcadiaBody(
                     BoxArtMatcher.sourceLabel(art?.second ?: BoxArtMatcher.Source.GENERATED),
@@ -249,7 +243,9 @@ fun GamePage(
                         onClick = { playOrGate() },
                         modifier = Modifier.weight(1f),
                     )
-                    TextBlade("Back to shelf", onClick = onBack)
+                    // v0.3.4 (R-9): same 44dp height as PLAY — the
+                    // old 37dp blade sat 7dp lopsided beside it.
+                    TextBlade("Back to shelf", onClick = onBack, heightDp = 44.dp)
                 }
                 // v0.2.2: the diagnostics capture no longer lives
                 // on this page — it pushed PLAY below the fold.

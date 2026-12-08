@@ -353,21 +353,28 @@ fun BladeButton(
  *  device, and pinned here for the same reason as BladeButton
  *  (see above — Robolectric's fixed 35px text lines would
  *  otherwise make it measure 55dp in the test and 37dp on the
- *  phone). */
+ *  phone).
+ *
+ *  v0.3.4: [heightDp] pins a different height where the audit
+ *  measured one — 34dp (8dp padding) for the editor's top and
+ *  bottom bars (R-7/R-8: the 37dp blades over-constrained their
+ *  44dp rows by 1dp), 44dp for the game page's "Back to shelf"
+ *  so it matches PLAY (R-9). The default stays 37dp. */
 @Composable
 fun TextBlade(
     text: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    heightDp: Dp = 37.dp,
 ) {
     Box(
         modifier = modifier
-            .height(37.dp)
+            .height(heightDp)
             .clip(ArcadiaBladeShapeMirrored)
             .background(if (enabled) ArcadiaTokens.InkNavy else ArcadiaTokens.Slate)
             .clickable(enabled = enabled) { onClick() }
-            .padding(horizontal = 18.dp, vertical = 10.dp),
+            .padding(horizontal = 18.dp, vertical = if (heightDp == 34.dp) 8.dp else 10.dp),
         contentAlignment = Alignment.Center,
     ) {
         AText(
@@ -540,11 +547,16 @@ fun CheckerStrip(modifier: Modifier = Modifier) {
  *  screenshots). height(IntrinsicSize.Min) pins the Row to its
  *  content height, so the stripe fills exactly the panel.
  *  [compact] tightens the inner padding for the onboarding
- *  form (10dp vs 14dp). */
+ *  form (10dp vs 14dp).
+ *  v0.3.4 (R-3): [dense] tightens it further (8dp) for rows
+ *  that are just a switch or a slider, with no description
+ *  block to protect — the labels stay 20sp/13sp, only the
+ *  air goes. Keep 14dp wherever a description lives. */
 @Composable
 fun StripedRow(
     modifier: Modifier = Modifier,
     compact: Boolean = false,
+    dense: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val dark = AppSettings.isDark(LocalContext.current)
@@ -564,7 +576,13 @@ fun StripedRow(
         Box(
             modifier = Modifier
                 .weight(1f)
-                .padding(if (compact) 10.dp else 14.dp),
+                .padding(
+                    when {
+                        dense -> 8.dp
+                        compact -> 10.dp
+                        else -> 14.dp
+                    },
+                ),
         ) { content() }
     }
 }

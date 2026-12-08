@@ -352,7 +352,13 @@ private fun EditorTopBar(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        TextBlade("Back", onClick = onBack)
+        // v0.3.4 (R-7/R-8): compact 34dp blades — the 37dp blades
+        // + 10dp padding over-constrained the 64dp bar (57dp of
+        // chrome before statusBarsPadding) and the 44dp bottom rows
+        // by 1dp. The bar stays 64dp: 34 + 20 = 54dp leaves 10dp of
+        // headroom, and the system bars hide while the editor is
+        // open, so the inset is 0 in practice.
+        TextBlade("Back", onClick = onBack, heightDp = 34.dp)
         Column(modifier = Modifier.weight(1f)) {
             ArcadiaHeadline("Overlay editor", ArcadiaTokens.BoxWhite, 18)
             AText(
@@ -369,13 +375,13 @@ private fun EditorTopBar(
                 maxLines = 1,
             )
         }
-        TextBlade("Reset", onClick = onReset)
+        TextBlade("Reset", onClick = onReset, heightDp = 34.dp)
         // Factory default (Atomic model): clears a customised
         // per-console default back to factory, with nothing
         // stored. Per-console mode only — a per-game edit has
         // no customised default to clear (Reset covers it).
         if (game == null) {
-            TextBlade("Factory default", onClick = onFactoryDefault)
+            TextBlade("Factory default", onClick = onFactoryDefault, heightDp = 34.dp)
         }
         BladeButton("Done", onClick = onSave, compact = true)
     }
@@ -420,19 +426,22 @@ private fun EditorBottomBar(
                 selectionLabel(selection.value, pad),
                 ArcadiaTokens.BoxWhite, 13,
             )
-            TextBlade("Actions", onClick = { selection.value = actionGroupIds(pad) })
+            TextBlade("Actions", onClick = { selection.value = actionGroupIds(pad) }, heightDp = 34.dp)
             TextBlade(
                 if (pairMode.value) "Pair on" else "Pair",
                 onClick = { pairMode.value = !pairMode.value },
+                heightDp = 34.dp,
             )
-            TextBlade("Clear", onClick = { selection.value = emptyList() })
+            TextBlade("Clear", onClick = { selection.value = emptyList() }, heightDp = 34.dp)
             TextBlade(
                 if (together.value) "Together on" else "Together",
                 onClick = onToggleTogether,
+                heightDp = 34.dp,
             )
             TextBlade(
                 if (snapOn) "Snap on" else "Snap",
                 onClick = onToggleSnap,
+                heightDp = 34.dp,
             )
         }
         // Row 2: the steppers (D-6, D-9) — size ±4dp, opacity
@@ -448,7 +457,7 @@ private fun EditorBottomBar(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             ArcadiaBody("Size", ArcadiaTokens.BoxWhite, 13)
-            TextBlade("-", onClick = { onStepSize(-4) })
+            TextBlade("-", onClick = { onStepSize(-4) }, heightDp = 34.dp)
             val sel = selection.value
             val sizeDp = if (sel.isEmpty()) {
                 (56f * working.scale).roundToInt()
@@ -461,15 +470,15 @@ private fun EditorBottomBar(
                 }
             }
             ArcadiaBody("${sizeDp}dp", ArcadiaTokens.BoxWhite, 13)
-            TextBlade("+", onClick = { onStepSize(4) })
+            TextBlade("+", onClick = { onStepSize(4) }, heightDp = 34.dp)
             Spacer(Modifier.weight(1f))
             ArcadiaBody("Opacity", ArcadiaTokens.BoxWhite, 13)
-            TextBlade("-", onClick = { onStepOpacity(-5) })
+            TextBlade("-", onClick = { onStepOpacity(-5) }, heightDp = 34.dp)
             ArcadiaBody(
                 "${(working.opacity * 100).toInt()}%",
                 ArcadiaTokens.BoxWhite, 13,
             )
-            TextBlade("+", onClick = { onStepOpacity(5) })
+            TextBlade("+", onClick = { onStepOpacity(5) }, heightDp = 34.dp)
         }
         // Row 3: the console switch (per-console mode) or the
         // hint (per-game mode).
@@ -492,7 +501,7 @@ private fun EditorBottomBar(
                         GameSystem.GENESIS -> "GENESIS"
                         GameSystem.SEGA_CD -> "SEGA CD"
                     }
-                    TextBlade(label, onClick = { onSystemChange(s) })
+                    TextBlade(label, onClick = { onSystemChange(s) }, heightDp = 34.dp)
                 }
             } else {
                 ArcadiaBody(

@@ -236,12 +236,18 @@ private fun OnboardingGamesFolder(ink: androidx.compose.ui.graphics.Color, onNex
         if (scanning) {
             ArcadiaHeadline("Scanning…", ArcadiaTokens.SegaBlue, 20)
         } else if (folderUri != null) {
-            ArcadiaBody("Found $total game${if (total == 1) "" else "s"}:", ink, 13)
-            for (system in GameSystem.entries) {
-                val n = counts[system] ?: 0
-                if (n > 0) ArcadiaBody("${system.label}: $n", ink, 13)
+            if (total == 0) {
+                ArcadiaBody("No games found in this folder yet.", ink, 13)
+            } else {
+                // v0.3.4 (R-11): one summary line, not a line per
+                // system — "12 games · 3 systems".
+                val systems = counts.count { it.value > 0 }
+                ArcadiaBody(
+                    "Found $total game${if (total == 1) "" else "s"} · " +
+                        "$systems system${if (systems == 1) "" else "s"}",
+                    ink, 13,
+                )
             }
-            if (total == 0) ArcadiaBody("No games found in this folder yet.", ink, 13)
         }
         Spacer(Modifier.weight(1f))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -423,15 +429,15 @@ private fun OnboardingDisplay(
         ChoiceBlade("System", theme == AppSettings.THEME_SYSTEM, compact = true) {
             chooseTheme(AppSettings.THEME_SYSTEM)
         }
-        // v0.2.3: the switch is a compact StripedRow — one tight
-        // row, not a panel. The old StripedRow ballooned to fill
-        // the remaining screen height (its fillMaxHeight stripe
-        // measured against the Column's max constraint), a huge
-        // mostly-empty slab that pushed the CRT note and Continue
-        // off the bottom entirely. height(IntrinsicSize.Min) in
-        // StripedRow pins it to its content; the compact padding
-        // keeps it a single row.
-        StripedRow(compact = true) {
+        // v0.2.3: the switch is a tight row, not a panel. The old
+        // StripedRow ballooned to fill the remaining screen height
+        // (its fillMaxHeight stripe measured against the Column's
+        // max constraint), a huge mostly-empty slab that pushed
+        // the CRT note and Continue off the bottom entirely.
+        // height(IntrinsicSize.Min) in StripedRow pins it to its
+        // content; v0.3.4 (R-11) uses the dense row from R-3, so
+        // it is one switch row with 8dp padding, not a panel.
+        StripedRow(dense = true) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,

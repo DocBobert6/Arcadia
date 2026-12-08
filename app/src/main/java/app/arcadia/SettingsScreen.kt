@@ -36,11 +36,13 @@ import org.json.JSONObject
 
 /**
  * Settings (Phase 2): one hub page listing every section, each
- * opening its own full screen — Appearance, Library, BIOS,
- * Controls, Audio (v0.2.1), Cores, Backup, About, Diagnostics
- * and Developer, Help. Every screen reachable, no dead ends, all
- * in ArcadiaUI with the status-bar insets from the v0.1.2 fold-in
- * kept.
+ * opening its own full screen — Appearance (with a CRT shader
+ * sub-page), Library (with a Box art sub-page), BIOS, Controls,
+ * Haptics, Audio, Backup, About (Cores + Help folded in, v0.3.4),
+ * Diagnostics. Every screen reachable, no dead ends, all in
+ * ArcadiaUI with the status-bar insets from the v0.1.2 fold-in
+ * kept. v0.3.4: every sub-page carries a Back blade at the TOP
+ * as well as the bottom (R-2), so exiting never needs a scroll.
  *
  * The BIOS page and onboarding Step 3 share one importer
  * ([BiosImporter]); the diagnostics capture from v0.1.6/0.1.7
@@ -112,26 +114,27 @@ fun SettingsScreen(
         ) {
             when (page) {
                 SettingsPage.MAIN -> SettingsHub(ink) { page = it }
-                SettingsPage.APPEARANCE -> SettingsAppearance(ink) { page = SettingsPage.MAIN }
-                SettingsPage.LIBRARY -> SettingsLibrary(ink) { page = SettingsPage.MAIN }
+                SettingsPage.APPEARANCE -> SettingsAppearance(ink, onOpenCrt = { page = SettingsPage.CRT }) { page = SettingsPage.MAIN }
+                SettingsPage.CRT -> SettingsCrt(ink) { page = SettingsPage.APPEARANCE }
+                SettingsPage.LIBRARY -> SettingsLibrary(ink, onOpenBoxArt = { page = SettingsPage.BOX_ART }) { page = SettingsPage.MAIN }
+                SettingsPage.BOX_ART -> SettingsBoxArt(ink) { page = SettingsPage.LIBRARY }
                 SettingsPage.BIOS -> SettingsBios(ink) { page = SettingsPage.MAIN }
-                SettingsPage.CONTROLS -> SettingsControls(ink, onOpenOverlayEditor = { page = SettingsPage.OVERLAY_EDITOR }) { page = SettingsPage.MAIN }
+                SettingsPage.CONTROLS -> SettingsControls(ink, onOpenOverlayEditor = { page = SettingsPage.OVERLAY_EDITOR }, onOpenHaptics = { page = SettingsPage.HAPTICS }) { page = SettingsPage.MAIN }
+                SettingsPage.HAPTICS -> SettingsHaptics(ink) { page = SettingsPage.CONTROLS }
                 // OVERLAY_EDITOR never reaches this Column: it is
                 // rendered full-screen above (see the early return).
                 SettingsPage.OVERLAY_EDITOR -> {}
                 SettingsPage.AUDIO -> SettingsAudio(ink) { page = SettingsPage.MAIN }
-                SettingsPage.CORES -> SettingsCores(ink) { page = SettingsPage.MAIN }
                 SettingsPage.BACKUP -> SettingsBackup(ink) { page = SettingsPage.MAIN }
-                SettingsPage.ABOUT -> SettingsAbout(ink) { page = SettingsPage.MAIN }
+                SettingsPage.ABOUT -> SettingsAbout(ink, onRunSetup) { page = SettingsPage.MAIN }
                 SettingsPage.DIAGNOSTICS -> SettingsDiagnostics(ink) { page = SettingsPage.MAIN }
-                SettingsPage.HELP -> SettingsHelp(ink, onRunSetup) { page = SettingsPage.MAIN }
             }
         }
     }
 }
 
 private enum class SettingsPage {
-    MAIN, APPEARANCE, LIBRARY, BIOS, CONTROLS, OVERLAY_EDITOR, AUDIO, CORES, BACKUP, ABOUT, DIAGNOSTICS, HELP
+    MAIN, APPEARANCE, CRT, LIBRARY, BOX_ART, BIOS, CONTROLS, HAPTICS, OVERLAY_EDITOR, AUDIO, BACKUP, ABOUT, DIAGNOSTICS
 }
 
 @Composable
@@ -160,18 +163,22 @@ private fun SettingsHub(ink: Color, onOpen: (SettingsPage) -> Unit) {
     CheckerStrip()
     Spacer(Modifier.height(6.dp))
     StripedRow {
-        ArcadiaHeadline("Arcadia 0.3.3", ink, 20)
+        ArcadiaHeadline("Arcadia 0.3.4", ink, 18)
     }
+    // v0.3.4 (R-1/R-5/R-6): Haptics and Box art gain hub rows
+    // of their own; Cores and Help fold into About and lose
+    // theirs. Net: still 10 rows, but every row now has
+    // substance behind it.
     HubRow("Appearance", "Theme, display, CRT shaders", ink) { onOpen(SettingsPage.APPEARANCE) }
-    HubRow("Library", "Games folder, covers folder, art cache", ink) { onOpen(SettingsPage.LIBRARY) }
+    HubRow("Library", "Games folder", ink) { onOpen(SettingsPage.LIBRARY) }
+    HubRow("Box art", "Covers folder, online fetch, art cache", ink) { onOpen(SettingsPage.BOX_ART) }
     HubRow("BIOS — Sega CD", "Import BIOS files, per-system status", ink) { onOpen(SettingsPage.BIOS) }
-    HubRow("Controls", "Touch overlay, gamepad, haptics", ink) { onOpen(SettingsPage.CONTROLS) }
+    HubRow("Controls", "Touch overlay, gamepad, speed controls", ink) { onOpen(SettingsPage.CONTROLS) }
+    HubRow("Haptics", "Master switch, strength, per-control preview", ink) { onOpen(SettingsPage.HAPTICS) }
     HubRow("Audio", "Low-pass, Nuked FM, Butterworth filters", ink) { onOpen(SettingsPage.AUDIO) }
-    HubRow("Cores", "BlastEm + Genesis Plus GX info", ink) { onOpen(SettingsPage.CORES) }
     HubRow("Backup", "What is kept, export settings", ink) { onOpen(SettingsPage.BACKUP) }
-    HubRow("About", "Arcadia 0.3.3, licences, trademark", ink) { onOpen(SettingsPage.ABOUT) }
+    HubRow("About", "Arcadia 0.3.4, cores, licences, help", ink) { onOpen(SettingsPage.ABOUT) }
     HubRow("Diagnostics", "Library scan, diagnostics capture", ink) { onOpen(SettingsPage.DIAGNOSTICS) }
-    HubRow("Help", "Run setup again", ink) { onOpen(SettingsPage.HELP) }
 }
 
 @Composable
@@ -183,7 +190,7 @@ private fun HubRow(title: String, subtitle: String, ink: Color, onClick: () -> U
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                ArcadiaHeadline(title, ink, 20)
+                ArcadiaHeadline(title, ink, 18)
                 ArcadiaBody(subtitle, ArcadiaTokens.Slate, 13)
             }
             TextBlade("Open", onClick = onClick)
@@ -192,11 +199,12 @@ private fun HubRow(title: String, subtitle: String, ink: Color, onClick: () -> U
 }
 
 @Composable
-private fun SettingsAppearance(ink: Color, onBack: () -> Unit) {
+private fun SettingsAppearance(ink: Color, onOpenCrt: () -> Unit, onBack: () -> Unit) {
     val context = LocalContext.current
     var theme by remember { mutableStateOf(AppSettings.theme(context)) }
     var integerScaling by remember { mutableStateOf(AppSettings.integerScaling(context)) }
 
+    BackBlade(onBack)
     SettingsHeading("Appearance", ink)
     ArcadiaBody("Theme", ink)
     ChoiceBlade("Light", theme == AppSettings.THEME_LIGHT) {
@@ -208,7 +216,9 @@ private fun SettingsAppearance(ink: Color, onBack: () -> Unit) {
     ChoiceBlade("System", theme == AppSettings.THEME_SYSTEM) {
         theme = AppSettings.THEME_SYSTEM; AppSettings.setTheme(context, theme)
     }
-    StripedRow {
+    // v0.3.4 (R-3): a switch-only row — dense padding, no
+    // description block to protect.
+    StripedRow(dense = true) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -220,18 +230,34 @@ private fun SettingsAppearance(ink: Color, onBack: () -> Unit) {
             })
         }
     }
-    StripedRow {
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            ArcadiaHeadline("Display — CRT shader", ink, 20)
-            ArcadiaBody(
-                "Optional, per console, OFF by default. Sharp integer-scaled pixels " +
-                    "are Arcadia's reference image; a preset is an authenticity layer " +
-                    "for the set a player actually had that year — never one generic " +
-                    "“retro” filter. Game Gear gets an LCD simulation, not a CRT preset.",
-                ink,
-            )
-        }
-    }
+    // v0.3.4 (R-4): the CRT rows live on their own sub-page
+    // now — Appearance keeps only the link. ~550dp of fat
+    // rows off this page.
+    HubRow("CRT shader", "Per-console presets — Ember, Beacon, Matinee, Frost", ink) { onOpenCrt() }
+    Spacer(Modifier.height(8.dp))
+    BackBlade(onBack)
+}
+
+/**
+ * v0.3.4 (R-4): the CRT shader block moves off Appearance
+ * into its own sub-page — five compact rows, one per console
+ * (Off vs its era preset), the per-row descriptions dropped:
+ * the preset names (Ember / Beacon / Matinee / Frost) carry
+ * the identity now. Appearance drops ~550dp to ~150dp.
+ */
+@Composable
+private fun SettingsCrt(ink: Color, onBack: () -> Unit) {
+    val context = LocalContext.current
+
+    BackBlade(onBack)
+    SettingsHeading("CRT shader", ink)
+    ArcadiaBody(
+        "Optional, per console, OFF by default. Sharp integer-scaled pixels " +
+            "are Arcadia's reference image; a preset is an authenticity layer " +
+            "for the set a player actually had that year — never one generic " +
+            "“retro” filter. Game Gear gets an LCD simulation, not a CRT preset.",
+        ink,
+    )
     // Phase 3: one preset per console, remembered separately.
     // Each console offers Off and its own era preset only.
     for (system in GameSystem.entries) {
@@ -241,8 +267,7 @@ private fun SettingsAppearance(ink: Color, onBack: () -> Unit) {
         }
         StripedRow {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                ArcadiaHeadline(system.label, ink, 20)
-                ArcadiaBody(CrtPresets.description(preset), ArcadiaTokens.Slate, 13)
+                ArcadiaHeadline(system.label, ink, 18)
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -276,26 +301,9 @@ private fun SettingsAppearance(ink: Color, onBack: () -> Unit) {
 }
 
 @Composable
-private fun SettingsLibrary(ink: Color, onBack: () -> Unit) {
+private fun SettingsLibrary(ink: Color, onOpenBoxArt: () -> Unit, onBack: () -> Unit) {
     val context = LocalContext.current
-    val artStore = remember { BoxArtStore(context) }
     var folderUri by remember { mutableStateOf<Uri?>(LibraryStore.savedFolderUri(context)) }
-    var coversUri by remember { mutableStateOf<Uri?>(AppSettings.coversFolderUri(context)) }
-    var coversCount by remember { mutableStateOf<Int?>(null) }
-    var artSource by remember { mutableStateOf(AppSettings.artSource(context)) }
-    var cacheMessage by remember { mutableStateOf("") }
-    var cacheInfo by remember { mutableStateOf(artStore.cacheCount() to artStore.cacheSizeBytes()) }
-    val scope = rememberCoroutineScope()
-
-    fun refreshCovers(uri: Uri?) {
-        if (uri == null) {
-            coversCount = null
-            return
-        }
-        scope.launch {
-            coversCount = withContext(Dispatchers.IO) { BoxArtStore(context).listCovers().size }
-        }
-    }
 
     val pickFolder = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocumentTree(),
@@ -305,20 +313,12 @@ private fun SettingsLibrary(ink: Color, onBack: () -> Unit) {
             folderUri = uri
         }
     }
-    val pickCovers = rememberLauncherForActivityResult(
-        ActivityResultContracts.OpenDocumentTree(),
-    ) { uri ->
-        if (uri != null) {
-            AppSettings.saveCoversFolderUri(context, uri)
-            coversUri = uri
-            refreshCovers(uri)
-        }
-    }
 
+    BackBlade(onBack)
     SettingsHeading("Library", ink)
     StripedRow {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            ArcadiaHeadline("Games folder", ink, 20)
+            ArcadiaHeadline("Games folder", ink, 18)
             ArcadiaBody(
                 if (folderUri == null) "No games folder picked yet."
                 else "Games folder picked. Nothing is copied or moved.",
@@ -340,6 +340,51 @@ private fun SettingsLibrary(ink: Color, onBack: () -> Unit) {
         onClick = { pickFolder.launch(null) },
         modifier = Modifier.fillMaxWidth(),
     )
+    // v0.3.4 (R-5): Box art is its own hub page now —
+    // Library had two H1 headings, the only page that did.
+    HubRow("Box art", "Covers folder, online fetch, art cache", ink) { onOpenBoxArt() }
+    Spacer(Modifier.height(8.dp))
+    BackBlade(onBack)
+}
+
+/**
+ * v0.3.4 (R-5): Box art splits off Library into its own hub
+ * page — Library had two H1 headings, the only page that did.
+ * Three source choices + folder picker + cache management,
+ * enough for a page of its own.
+ */
+@Composable
+private fun SettingsBoxArt(ink: Color, onBack: () -> Unit) {
+    val context = LocalContext.current
+    val artStore = remember { BoxArtStore(context) }
+    var coversUri by remember { mutableStateOf<Uri?>(AppSettings.coversFolderUri(context)) }
+    var coversCount by remember { mutableStateOf<Int?>(null) }
+    var artSource by remember { mutableStateOf(AppSettings.artSource(context)) }
+    var cacheMessage by remember { mutableStateOf("") }
+    var cacheInfo by remember { mutableStateOf(artStore.cacheCount() to artStore.cacheSizeBytes()) }
+    val scope = rememberCoroutineScope()
+
+    fun refreshCovers(uri: Uri?) {
+        if (uri == null) {
+            coversCount = null
+            return
+        }
+        scope.launch {
+            coversCount = withContext(Dispatchers.IO) { BoxArtStore(context).listCovers().size }
+        }
+    }
+
+    val pickCovers = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocumentTree(),
+    ) { uri ->
+        if (uri != null) {
+            AppSettings.saveCoversFolderUri(context, uri)
+            coversUri = uri
+            refreshCovers(uri)
+        }
+    }
+
+    BackBlade(onBack)
     SettingsHeading("Box art", ink)
     ArcadiaBody(
         "Covers come from your own covers folder (PNG / JPG / WEBP), matched by CRC, " +
@@ -379,7 +424,7 @@ private fun SettingsLibrary(ink: Color, onBack: () -> Unit) {
     }
     StripedRow {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            ArcadiaHeadline("Art cache", ink, 20)
+            ArcadiaHeadline("Art cache", ink, 18)
             ArcadiaBody(
                 "Matched covers are copied into Arcadia's cache once (${cacheInfo.first} file(s), " +
                     "${formatSize(cacheInfo.second)} of ${formatSize(BoxArtStore.MAX_CACHE_BYTES)}), " +
@@ -407,6 +452,7 @@ private fun SettingsLibrary(ink: Color, onBack: () -> Unit) {
 
 @Composable
 private fun SettingsBios(ink: Color, onBack: () -> Unit) {
+    BackBlade(onBack)
     SettingsHeading("BIOS", ink)
     BiosImporter(ink)
     Spacer(Modifier.height(8.dp))
@@ -417,12 +463,11 @@ private fun SettingsBios(ink: Color, onBack: () -> Unit) {
 private fun SettingsControls(
     ink: Color,
     onOpenOverlayEditor: () -> Unit,
+    onOpenHaptics: () -> Unit,
     onBack: () -> Unit,
 ) {
     val context = LocalContext.current
     var input by remember { mutableStateOf(AppSettings.primaryInput(context)) }
-    var haptics by remember { mutableStateOf(AppSettings.hapticsEnabled(context)) }
-    var strength by remember { mutableStateOf(AppSettings.hapticsStrength(context)) }
     // v0.3.3: overlay on/off (D-4, default ON), snap-to-grid
     // (D-8, default ON, persisted), and the speed-chip toggles
     // (all OFF by default).
@@ -432,18 +477,7 @@ private fun SettingsControls(
     var rwOn by remember { mutableStateOf(AppSettings.rwEnabled(context)) }
     var halfOn by remember { mutableStateOf(AppSettings.halfEnabled(context)) }
 
-    // v0.3.2: the per-control preview — one player for the
-    // preview rows below, created from the application
-    // context like the in-game player.
-    val previewPlayer = remember { HapticsPlayer(context.applicationContext) }
-    val previewReady = remember { previewPlayer.canVibrate() }
-
-    fun setStrength(value: Int) {
-        val v = value.coerceIn(0, 100)
-        strength = v
-        AppSettings.setHapticsStrength(context, v)
-    }
-
+    BackBlade(onBack)
     SettingsHeading("Controls", ink)
     ArcadiaBody("Primary input", ink)
     ChoiceBlade("Touch overlay", input == AppSettings.INPUT_TOUCH) {
@@ -457,7 +491,7 @@ private fun SettingsControls(
     }
     StripedRow {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            ArcadiaHeadline("Gamepad", ink, 20)
+            ArcadiaHeadline("Gamepad", ink, 18)
             ArcadiaBody(
                 "Touch overlay is the default — no choice is asked in setup. " +
                     "A gamepad pairs in Android Settings → Bluetooth (or plugs in over " +
@@ -471,7 +505,7 @@ private fun SettingsControls(
     }
     StripedRow {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            ArcadiaHeadline("Overlay", ink, 20)
+            ArcadiaHeadline("Overlay", ink, 18)
             ArcadiaBody(
                 "The console's own pad — D-pad bottom-left, action " +
                     "buttons bottom-right, Start where the hardware " +
@@ -501,7 +535,7 @@ private fun SettingsControls(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                ArcadiaHeadline("Overlay on", ink, 20)
+                ArcadiaHeadline("Overlay on", ink, 18)
                 ArcadiaBody(
                     "Show the touch overlay while playing. Off " +
                         "hides it entirely — the game still plays, " +
@@ -523,7 +557,7 @@ private fun SettingsControls(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                ArcadiaHeadline("Snap to grid", ink, 20)
+                ArcadiaHeadline("Snap to grid", ink, 18)
                 ArcadiaBody(
                     "Editor drags snap to an 8dp grid, so controls " +
                         "line up. Off drags freely, to the pixel.",
@@ -541,7 +575,7 @@ private fun SettingsControls(
     // Rewind is 8/16-bit only: it never appears on Sega CD.
     StripedRow {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            ArcadiaHeadline("Speed controls", ink, 20)
+            ArcadiaHeadline("Speed controls", ink, 18)
             ArcadiaBody(
                 "Hold a chip on the overlay to run it, release to " +
                     "return to normal speed; the pause menu latches " +
@@ -559,7 +593,7 @@ private fun SettingsControls(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                ArcadiaHeadline("Fast-forward", ink, 20)
+                ArcadiaHeadline("Fast-forward", ink, 18)
                 ArcadiaBody("FF chip on the overlay and in the pause menu.", ArcadiaTokens.Slate, 13)
             }
             BladeSwitch(checked = ffOn, onToggle = {
@@ -574,7 +608,7 @@ private fun SettingsControls(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                ArcadiaHeadline("Rewind", ink, 20)
+                ArcadiaHeadline("Rewind", ink, 18)
                 ArcadiaBody(
                     "RW chip on the overlay and in the pause menu. " +
                         "8/16-bit systems only — never Sega CD.",
@@ -593,7 +627,7 @@ private fun SettingsControls(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                ArcadiaHeadline("Half-speed", ink, 20)
+                ArcadiaHeadline("Half-speed", ink, 18)
                 ArcadiaBody("½× chip on the overlay and in the pause menu.", ArcadiaTokens.Slate, 13)
             }
             BladeSwitch(checked = halfOn, onToggle = {
@@ -601,6 +635,44 @@ private fun SettingsControls(
             })
         }
     }
+    // v0.3.4 (R-1): haptics lives on its own hub page now —
+    // the master switch, strength, preview rows and overrides
+    // moved there whole. This row is the way back to them.
+    HubRow("Haptics", "Master switch, strength, per-control preview", ink) { onOpenHaptics() }
+    Spacer(Modifier.height(8.dp))
+    BackBlade(onBack)
+}
+
+/**
+ * v0.3.4 (R-1): Haptics splits off Controls into its own hub
+ * page — Controls was ~372 lines / ~33 blocks mixing four
+ * concerns, and the 13 preview rows alone were ~975dp of
+ * scroll. Everything that buzzes lives here now: the master
+ * switch, strength, the per-control preview rows, and the
+ * per-console overrides. The preview rows move WITH the page
+ * — they are not deleted, and the preview still bypasses the
+ * master toggle so the motor itself can be tested.
+ */
+@Composable
+private fun SettingsHaptics(ink: Color, onBack: () -> Unit) {
+    val context = LocalContext.current
+    var haptics by remember { mutableStateOf(AppSettings.hapticsEnabled(context)) }
+    var strength by remember { mutableStateOf(AppSettings.hapticsStrength(context)) }
+
+    // v0.3.2: the per-control preview — one player for the
+    // preview rows below, created from the application
+    // context like the in-game player.
+    val previewPlayer = remember { HapticsPlayer(context.applicationContext) }
+    val previewReady = remember { previewPlayer.canVibrate() }
+
+    fun setStrength(value: Int) {
+        val v = value.coerceIn(0, 100)
+        strength = v
+        AppSettings.setHapticsStrength(context, v)
+    }
+
+    BackBlade(onBack)
+    SettingsHeading("Haptics", ink)
     // Phase 3 haptics: per CONTROL, not per console (see
     // docs/HAPTICS-PLAN.md). The master toggle, a global
     // strength (0-100, default Light 50) and a per-console
@@ -613,7 +685,7 @@ private fun SettingsControls(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                ArcadiaHeadline("Haptics", ink, 20)
+                ArcadiaHeadline("Haptics", ink, 18)
                 ArcadiaBody(
                     "Master toggle. Each control feels different: D-pad tick, " +
                         "Genesis Snap vs Crisp clicks, Start light click, SMS Pause " +
@@ -632,7 +704,7 @@ private fun SettingsControls(
     }
     StripedRow {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            ArcadiaHeadline("Haptics strength", ink, 20)
+            ArcadiaHeadline("Haptics strength", ink, 18)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -674,7 +746,7 @@ private fun SettingsControls(
     // same on every console).
     StripedRow {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            ArcadiaHeadline("Try each control", ink, 20)
+            ArcadiaHeadline("Try each control", ink, 18)
             ArcadiaBody(
                 if (previewReady) {
                     "Vibration ready — tap a row to feel that control's " +
@@ -712,7 +784,7 @@ private fun SettingsControls(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    ArcadiaHeadline(name, ink, 20)
+                    ArcadiaHeadline(name, ink, 18)
                     ArcadiaBody(describePress(system, control), ArcadiaTokens.Slate, 13)
                 }
                 TextBlade(
@@ -732,14 +804,16 @@ private fun SettingsControls(
         var perStrength by remember(system) {
             mutableStateOf(AppSettings.hapticsStrengthFor(context, system))
         }
-        StripedRow {
+        // v0.3.4 (R-3): a switch/slider row with no description
+        // block — dense padding.
+        StripedRow(dense = true) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    ArcadiaHeadline("${system.label} override", ink, 20)
+                    ArcadiaHeadline("${system.label} override", ink, 18)
                     BladeSwitch(checked = override, onToggle = {
                         override = it
                         AppSettings.setHapticsOverrideEnabled(context, system, it)
@@ -831,6 +905,7 @@ private fun SettingsAudio(ink: Color, onBack: () -> Unit) {
         else -> "Active filter: off — raw core output"
     }
 
+    BackBlade(onBack)
     SettingsHeading("Audio", ink)
     StripedRow {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -848,7 +923,7 @@ private fun SettingsAudio(ink: Color, onBack: () -> Unit) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                ArcadiaHeadline("Core low-pass filter", ink, 20)
+                ArcadiaHeadline("Core low-pass filter", ink, 18)
                 ArcadiaBody(
                     "The Genesis Plus GX one-pole low-pass (6 dB/octave) on the " +
                         "mixed output. Default on, 40% (≈ 6.9 kHz) — the Model 1 " +
@@ -871,7 +946,7 @@ private fun SettingsAudio(ink: Color, onBack: () -> Unit) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                ArcadiaHeadline("Nuked YM3438 FM", ink, 20)
+                ArcadiaHeadline("Nuked YM3438 FM", ink, 18)
                 ArcadiaBody(
                     "Cycle-accurate FM chip emulation (the YM3438 from later " +
                         "Mega Drives) instead of the MAME YM2612. Same music, " +
@@ -894,7 +969,7 @@ private fun SettingsAudio(ink: Color, onBack: () -> Unit) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                ArcadiaHeadline("Butterworth low-pass", ink, 20)
+                ArcadiaHeadline("Butterworth low-pass", ink, 18)
                 ArcadiaBody(
                     "A 2nd-order Butterworth low-pass in Arcadia's audio bridge — " +
                         "an alternative to the core's one-pole, never both at once. " +
@@ -912,7 +987,7 @@ private fun SettingsAudio(ink: Color, onBack: () -> Unit) {
     }
     StripedRow {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            ArcadiaHeadline("Strength", ink, 20)
+            ArcadiaHeadline("Strength", ink, 18)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -946,41 +1021,6 @@ private fun SettingsAudio(ink: Color, onBack: () -> Unit) {
                         "Higher % = duller."
                     else -> "Slider idle — turn a filter on to use it."
                 },
-                ink,
-            )
-        }
-    }
-    Spacer(Modifier.height(8.dp))
-    BackBlade(onBack)
-}
-
-@Composable
-private fun SettingsCores(ink: Color, onBack: () -> Unit) {
-    SettingsHeading("Cores", ink)
-    // v0.3.3: BlastEm IS the Genesis engine — device-proven
-    // on Robert's Pixel 10a, so the old toggle and the
-    // per-game choice are gone. There is nothing to choose:
-    // Genesis plays on BlastEm, every other system on
-    // Genesis Plus GX. Never Sega CD in v1 (partial CD/32X
-    // coverage, broken audio — GPGX stays the Sega CD engine).
-    StripedRow {
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            ArcadiaHeadline("${Cores.BLASTEM_NAME} ${Cores.BLASTEM_VERSION}", ink, 20)
-            ArcadiaBody(
-                "The Genesis core — libretro buildbot nightly, Android arm64. " +
-                    "Genesis only, never Sega CD. Arcadia is the frontend; " +
-                    "it does not fork or rebrand the core.",
-                ink,
-            )
-        }
-    }
-    StripedRow {
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            ArcadiaHeadline("${CoreOptions.CORE_NAME} ${CoreOptions.CORE_VERSION}", ink, 20)
-            ArcadiaBody(
-                "The core for SG-1000, Master System, Game Gear and Sega CD " +
-                    "(${CoreOptions.CORE_PIN}). Arcadia is the frontend; " +
-                    "it does not fork or rebrand the core.",
                 ink,
             )
         }
@@ -1035,6 +1075,7 @@ private fun SettingsBackup(ink: Color, onBack: () -> Unit) {
         }
     }
 
+    BackBlade(onBack)
     SettingsHeading("Backup", ink)
     StripedRow {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1061,14 +1102,15 @@ private fun SettingsBackup(ink: Color, onBack: () -> Unit) {
 }
 
 @Composable
-private fun SettingsAbout(ink: Color, onBack: () -> Unit) {
+private fun SettingsAbout(ink: Color, onRunSetup: () -> Unit, onBack: () -> Unit) {
     val context = LocalContext.current
     var showLicences by remember { mutableStateOf(false) }
 
+    BackBlade(onBack)
     SettingsHeading("About", ink)
     StripedRow {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            ArcadiaHeadline("Arcadia 0.3.3", ink, 20)
+            ArcadiaHeadline("Arcadia 0.3.4", ink, 18)
             ArcadiaBody(
                 "Arcadia is unofficial and is not affiliated with or endorsed by Sega. " +
                     "Sega, Genesis, Mega Drive, Master System, Game Gear, Sega CD and " +
@@ -1084,13 +1126,44 @@ private fun SettingsAbout(ink: Color, onBack: () -> Unit) {
             )
         }
     }
+    // v0.3.4 (R-6): the Cores page folds in here — two info
+    // blocks, no controls, it never needed a hub row. BlastEm
+    // IS the Genesis engine (device-proven on Robert's Pixel
+    // 10a), so there is nothing to choose: Genesis plays on
+    // BlastEm, every other system on Genesis Plus GX. Never
+    // Sega CD in v1 (partial CD/32X coverage, broken audio —
+    // GPGX stays the Sega CD engine).
     StripedRow {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            ArcadiaHeadline("${Cores.BLASTEM_NAME} ${Cores.BLASTEM_VERSION}", ink, 18)
+            ArcadiaBody(
+                "The Genesis core — libretro buildbot nightly, Android arm64. " +
+                    "Genesis only, never Sega CD. Arcadia is the frontend; " +
+                    "it does not fork or rebrand the core.",
+                ink,
+            )
+        }
+    }
+    StripedRow {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            ArcadiaHeadline("${CoreOptions.CORE_NAME} ${CoreOptions.CORE_VERSION}", ink, 18)
+            ArcadiaBody(
+                "The core for SG-1000, Master System, Game Gear and Sega CD " +
+                    "(${CoreOptions.CORE_PIN}). Arcadia is the frontend; " +
+                    "it does not fork or rebrand the core.",
+                ink,
+            )
+        }
+    }
+    // v0.3.4 (R-3): a switch-only row, no description block —
+    // dense padding.
+    StripedRow(dense = true) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            ArcadiaHeadline("Licences", ink, 20)
+            ArcadiaHeadline("Licences", ink, 18)
             BladeSwitch(checked = showLicences, onToggle = { showLicences = it })
         }
     }
@@ -1098,6 +1171,30 @@ private fun SettingsAbout(ink: Color, onBack: () -> Unit) {
         StripedRow {
             ArcadiaBody(loadNoticeText(context), ink, 12)
         }
+    }
+    // v0.3.4 (R-6): Help folds in here too — one action + one
+    // note, it never needed a hub row either.
+    StripedRow {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            ArcadiaHeadline("Run setup again", ink, 18)
+            ArcadiaBody(
+                "Replays the whole 5-step onboarding — games folder, BIOS, box art, " +
+                    "display — without wiping your library, BIOS, saves, or settings.",
+                ink,
+            )
+        }
+    }
+    BladeButton(
+        "Run setup again",
+        onClick = onRunSetup,
+        modifier = Modifier.fillMaxWidth(),
+    )
+    StripedRow {
+        ArcadiaBody(
+            "Arcadia is free and open source, unofficial, and ships no games or BIOS. " +
+                "You add your own dumps.",
+            ink,
+        )
     }
     Spacer(Modifier.height(8.dp))
     BackBlade(onBack)
@@ -1113,6 +1210,7 @@ private fun SettingsDiagnostics(ink: Color, onBack: () -> Unit) {
     val diagStatus = DiagnosticsCapture.statusText()
     val diagHasReport = DiagnosticsCapture.hasReport(context)
 
+    BackBlade(onBack)
     SettingsHeading("Diagnostics", ink)
     StripedRow {
         val report = LibraryStore.lastReport
@@ -1133,7 +1231,7 @@ private fun SettingsDiagnostics(ink: Color, onBack: () -> Unit) {
     // except a small capturing indicator.
     StripedRow {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            ArcadiaHeadline("Diagnostics capture", ink, 20)
+            ArcadiaHeadline("Diagnostics capture", ink, 18)
             ArcadiaBody(
                 "Start this before you launch a game. It records the load line " +
                     "(staged ROM size + SHA-256, core version), every frame, " +
@@ -1198,35 +1296,6 @@ private fun SettingsDiagnostics(ink: Color, onBack: () -> Unit) {
                 modifier = Modifier.fillMaxWidth(),
             )
         }
-    }
-    Spacer(Modifier.height(8.dp))
-    BackBlade(onBack)
-}
-
-@Composable
-private fun SettingsHelp(ink: Color, onRunSetup: () -> Unit, onBack: () -> Unit) {
-    SettingsHeading("Help", ink)
-    StripedRow {
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            ArcadiaHeadline("Run setup again", ink, 20)
-            ArcadiaBody(
-                "Replays the whole 5-step onboarding — games folder, BIOS, box art, " +
-                    "display — without wiping your library, BIOS, saves, or settings.",
-                ink,
-            )
-        }
-    }
-    BladeButton(
-        "Run setup again",
-        onClick = onRunSetup,
-        modifier = Modifier.fillMaxWidth(),
-    )
-    StripedRow {
-        ArcadiaBody(
-            "Arcadia is free and open source, unofficial, and ships no games or BIOS. " +
-                "You add your own dumps.",
-            ink,
-        )
     }
     Spacer(Modifier.height(8.dp))
     BackBlade(onBack)
