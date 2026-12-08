@@ -8,6 +8,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -181,7 +182,7 @@ class ArcadiaUiTest {
         composeRule.setContent {
             SettingsScreen(onBack = {}, onSearch = {})
         }
-        composeRule.onAllNodesWithText("OPEN")[5].performClick()
+        composeRule.onAllNodesWithText("OPEN")[5].performScrollTo().performClick()
         composeRule.waitForIdle()
         composeRule.onAllNodesWithText("TRY EACH CONTROL").assertCountEquals(1)
         composeRule.onAllNodesWithText("HAPTICS STRENGTH").assertCountEquals(1)
@@ -197,12 +198,14 @@ class ArcadiaUiTest {
         composeRule.setContent {
             SettingsScreen(onBack = {}, onSearch = {})
         }
-        composeRule.onAllNodesWithText("OPEN")[0].performClick()
+        composeRule.onAllNodesWithText("OPEN")[0].performScrollTo().performClick()
         composeRule.waitForIdle()
         composeRule.onAllNodesWithText("CRT SHADER").assertCountEquals(1)
-        composeRule.onAllNodesWithText("OPEN")[0].performClick()
+        composeRule.onAllNodesWithText("OPEN")[0].performScrollTo().performClick()
         composeRule.waitForIdle()
-        composeRule.onAllNodesWithText("EMBER").assertCountEquals(1)
+        // Ember is the preset for two systems (SG-1000 and
+        // Master System), so the CRT page has two EMBER blades.
+        composeRule.onAllNodesWithText("EMBER").assertCountEquals(2)
         composeRule.onAllNodesWithText("BEACON").assertCountEquals(1)
         composeRule.onAllNodesWithText("MATINEE").assertCountEquals(1)
         composeRule.onAllNodesWithText("FROST").assertCountEquals(1)
@@ -218,10 +221,10 @@ class ArcadiaUiTest {
         composeRule.setContent {
             SettingsScreen(onBack = {}, onSearch = {})
         }
-        composeRule.onAllNodesWithText("OPEN")[1].performClick()
+        composeRule.onAllNodesWithText("OPEN")[1].performScrollTo().performClick()
         composeRule.waitForIdle()
         composeRule.onAllNodesWithText("BOX ART").assertCountEquals(1)
-        composeRule.onAllNodesWithText("OPEN")[0].performClick()
+        composeRule.onAllNodesWithText("OPEN")[0].performScrollTo().performClick()
         composeRule.waitForIdle()
         composeRule.onAllNodesWithText("ART CACHE").assertCountEquals(1)
         composeRule.onAllNodesWithText("CLEAR ART CACHE").assertCountEquals(1)
@@ -236,7 +239,7 @@ class ArcadiaUiTest {
         composeRule.setContent {
             SettingsScreen(onBack = {}, onSearch = {})
         }
-        composeRule.onAllNodesWithText("OPEN")[8].performClick()
+        composeRule.onAllNodesWithText("OPEN")[8].performScrollTo().performClick()
         composeRule.waitForIdle()
         composeRule.onAllNodesWithText("BLASTEM NIGHTLY 2026-12-01").assertCountEquals(1)
         composeRule.onAllNodesWithText("GENESIS PLUS GX V1.7.4").assertCountEquals(1)
